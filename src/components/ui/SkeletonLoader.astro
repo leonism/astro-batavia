@@ -158,6 +158,12 @@
         el.removeAttribute('poster');
       }
 
+      if (tag === 'VIDEO') {
+        el.querySelectorAll('source').forEach((source) => source.remove());
+        if (el instanceof HTMLVideoElement) el.load();
+      }
+    }
+
     function skeletonize(el: Element) {
       const tag = el.tagName.toUpperCase();
 
