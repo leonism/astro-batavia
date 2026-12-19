@@ -4,7 +4,7 @@
  */
 
 import EnhancedSearchEngine, { SearchResult, SearchSuggestion } from './EnhancedSearchEngine';
-import { SEARCH_MAX_SUGGESTIONS } from '../../consts';
+import { SEARCH_MAX_SUGGESTIONS } from '@/consts';
 
 declare const gtag: (...args: any[]) => void;
 

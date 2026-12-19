@@ -1,74 +1,246 @@
 ---
-import Skeleton from './Skeleton.astro';
-import HeaderSkeleton from './skeletons/HeaderSkeleton.astro';
-import HeroSkeleton from './skeletons/HeroSkeleton.astro';
-import FeaturedStoriesSkeleton from './skeletons/FeaturedStoriesSkeleton.astro';
-import NewsletterSkeleton from './skeletons/NewsletterSkeleton.astro';
+// Mirrors the destination page's real DOM as a skeleton during navigation.
 ---
 
 <div
   id="page-transition-skeleton"
   transition:persist
-  class="pointer-events-none fixed inset-0 z-9999 hidden bg-white opacity-0 transition-opacity duration-300 dark:bg-slate-900"
+  class="pointer-events-none fixed inset-0 z-9999 hidden overflow-hidden bg-white opacity-0 transition-opacity duration-300 dark:bg-slate-900"
   aria-hidden="true"
 >
-  <div class="mx-auto max-w-7xl px-4 py-12 pt-24 sm:px-6 lg:px-8">
-    
-    <HeaderSkeleton />
-
-    <div class="mt-24">
-        <HeroSkeleton />
-    </div>
-
-    <div class="mt-24">
-        <FeaturedStoriesSkeleton />
-        <div class="mt-8 grid grid-cols-1 md:grid-cols-2 gap-8">
-            <FeaturedStoriesSkeleton />
-        </div>
-    </div>
-
-    <div class="mt-24 border-t border-gray-100 dark:border-slate-800 pt-16">
-        <NewsletterSkeleton />
-    </div>
-  </div>
+  <div id="skeleton-mirror" class="h-full w-full overflow-hidden"></div>
 </div>
 
+<style is:global>
+  #skeleton-mirror {
+    --skeleton-base: #e2e8f0;
+    --skeleton-highlight: #f1f5f9;
+  }
+
+  :root.dark #skeleton-mirror {
+    --skeleton-base: #1e293b;
+    --skeleton-highlight: #334155;
+  }
+
+  #skeleton-mirror * {
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    text-decoration-color: transparent !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  #skeleton-mirror *::before,
+  #skeleton-mirror *::after {
+    opacity: 0 !important;
+    animation: none !important;
+  }
+
+  #skeleton-mirror ::placeholder {
+    color: transparent !important;
+  }
+
+  #skeleton-mirror .skel-text {
+    background-image: linear-gradient(
+      100deg,
+      var(--skeleton-base) 25%,
+      var(--skeleton-highlight) 50%,
+      var(--skeleton-base) 75%
+    ) !important;
+    background-size: 200% 100% !important;
+    background-repeat: repeat !important;
+    -webkit-background-clip: text !important;
+    background-clip: text !important;
+    animation: skeleton-mirror-shimmer 1.6s linear infinite !important;
+  }
+
+  #skeleton-mirror .skel-media {
+    background-image: linear-gradient(
+      100deg,
+      var(--skeleton-base) 25%,
+      var(--skeleton-highlight) 50%,
+      var(--skeleton-base) 75%
+    ) !important;
+    background-size: 200% 100% !important;
+    background-repeat: repeat !important;
+    animation: skeleton-mirror-shimmer 1.6s linear infinite !important;
+  }
+
+  #skeleton-mirror .skel-media * {
+    visibility: hidden !important;
+  }
+
+  @keyframes skeleton-mirror-shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #skeleton-mirror .skel-text,
+    #skeleton-mirror .skel-media {
+      animation: none !important;
+    }
+  }
+</style>
+
 <script>
-  // Use a self-executing function to avoid global scope pollution
   (() => {
-    let skeletonTimeout: ReturnType<typeof setTimeout>;
+    if ((window as Window & { __skeletonLoaderReady?: boolean }).__skeletonLoaderReady) return;
+    (window as Window & { __skeletonLoaderReady?: boolean }).__skeletonLoaderReady = true;
+
+    const SKELETON_ID = 'page-transition-skeleton';
+    const MIRROR_ID = 'skeleton-mirror';
+    const TRANSPARENT_PIXEL =
+      'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+    const TEXT_TAGS = new Set([
+      'A', 'ABBR', 'B', 'BDI', 'BDO', 'BLOCKQUOTE', 'BUTTON', 'CITE', 'CODE', 'DATA',
+      'DD', 'DEL', 'DFN', 'DT', 'EM', 'FIGCAPTION', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+      'I', 'INS', 'KBD', 'LABEL', 'LI', 'MARK', 'P', 'Q', 'S', 'SMALL', 'SPAN', 'STRONG',
+      'SUB', 'SUMMARY', 'SUP', 'TD', 'TH', 'TIME', 'U',
+    ]);
+
+    const MEDIA_TAGS = new Set([
+      'CANVAS', 'EMBED', 'IFRAME', 'IMG', 'INPUT', 'OBJECT', 'PRE', 'SELECT', 'SVG',
+      'TEXTAREA', 'VIDEO',
+    ]);
+
+    const BLOCK_SELECTOR =
+      'address,article,aside,blockquote,div,dl,fieldset,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,pre,section,table,ul';
+
+    const MEDIA_TAGS_SELECTOR = Array.from(MEDIA_TAGS, (tag) => tag.toLowerCase()).join(',');
+
+    let hideTimer: number | undefined;
+    let navigationId = 0;
+    let navigating = false;
 
     function showSkeleton() {
-      const skeleton = document.getElementById('page-transition-skeleton');
-      if (skeleton) {
-        clearTimeout(skeletonTimeout);
-        skeleton.classList.remove('hidden');
-        // Force reflow
-        void skeleton.offsetWidth;
-        skeleton.classList.remove('opacity-0');
-      }
+      const skeleton = document.getElementById(SKELETON_ID);
+      if (!skeleton) return;
+      window.clearTimeout(hideTimer);
+      skeleton.classList.remove('hidden');
+      void skeleton.offsetWidth;
+      skeleton.classList.remove('opacity-0');
     }
 
     function hideSkeleton() {
-      const skeleton = document.getElementById('page-transition-skeleton');
-      if (skeleton) {
-        skeleton.classList.add('opacity-0');
-        skeletonTimeout = setTimeout(() => {
-          skeleton.classList.add('hidden');
-        }, 300);
+      const skeleton = document.getElementById(SKELETON_ID);
+      if (!skeleton || skeleton.classList.contains('hidden')) return;
+      window.clearTimeout(hideTimer);
+      skeleton.classList.add('opacity-0');
+      hideTimer = window.setTimeout(() => {
+        skeleton.classList.add('hidden');
+        document.getElementById(MIRROR_ID)?.replaceChildren();
+      }, 300);
+    }
+
+    function markMedia(el: Element) {
+      const tag = el.tagName.toUpperCase();
+      el.classList.add('skel-media');
+
+      if (tag === 'IMG') {
+        el.setAttribute('src', TRANSPARENT_PIXEL);
+        el.removeAttribute('srcset');
+        el.removeAttribute('sizes');
+        el.removeAttribute('loading');
+        el.removeAttribute('decoding');
+      } else if (tag === 'IFRAME' || tag === 'VIDEO') {
+        el.removeAttribute('src');
+        el.removeAttribute('poster');
       }
     }
 
-    // Astro View Transition Events
-    document.addEventListener('astro:before-preparation', showSkeleton);
-    document.addEventListener('astro:after-swap', () => {
-      // Ensure skeleton is visible immediately after swap if it was showing
-      const skeleton = document.getElementById('page-transition-skeleton');
-      if (skeleton) {
-        skeleton.classList.remove('hidden');
-        skeleton.classList.remove('opacity-0');
+    function skeletonize(el: Element) {
+      const tag = el.tagName.toUpperCase();
+
+      if (MEDIA_TAGS.has(tag)) {
+        markMedia(el);
+        return;
       }
+
+      if (TEXT_TAGS.has(tag) && !el.querySelector(BLOCK_SELECTOR) && !el.querySelector(MEDIA_TAGS_SELECTOR)) {
+        el.classList.add('skel-text');
+        return;
+      }
+
+      for (const child of Array.from(el.children)) {
+        skeletonize(child);
+      }
+
+      for (const node of Array.from(el.childNodes)) {
+        if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
+          const span = document.createElement('span');
+          span.className = 'skel-text';
+          node.parentNode?.insertBefore(span, node);
+          span.appendChild(node);
+        }
+      }
+    }
+
+    function buildSkeleton(html: string): Element | null {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const app = doc.querySelector('#app');
+      if (!app) return null;
+
+      const clone = app.cloneNode(true) as HTMLElement;
+      clone.removeAttribute('id');
+      clone.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+      clone
+        .querySelectorAll('script, style, link, noscript, template, source')
+        .forEach((el) => el.remove());
+
+      skeletonize(clone);
+      return clone;
+    }
+
+    async function prepareMirror(to: URL) {
+      const token = ++navigationId;
+      const mirror = document.getElementById(MIRROR_ID);
+      mirror?.replaceChildren();
+
+      try {
+        const response = await fetch(to.href, {
+          headers: { Accept: 'text/html' },
+          credentials: 'same-origin',
+        });
+        if (!response.ok) return;
+
+        const html = await response.text();
+        if (token !== navigationId || !navigating || !mirror) return;
+
+        const clone = buildSkeleton(html);
+        if (clone) mirror.replaceChildren(clone);
+      } catch {
+        // Astro's router handles fetch errors and falls back to a full load.
+      }
+    }
+
+    document.addEventListener('astro:before-preparation', (event) => {
+      const to = (event as Event & { to?: URL }).to;
+      if (!to) return;
+
+      const target = new URL(to.href, location.href);
+      if (target.origin !== location.origin) return;
+      if (target.pathname === location.pathname && target.search === location.search) return;
+
+      navigating = true;
+      showSkeleton();
+      void prepareMirror(target);
     });
-    document.addEventListener('astro:page-load', hideSkeleton);
+
+    document.addEventListener('astro:page-load', () => {
+      navigating = false;
+      navigationId++;
+      hideSkeleton();
+    });
   })();
 </script>

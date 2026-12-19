@@ -58,6 +58,7 @@ GEMINI.md
 .agents
 .web-bot-auth-private.key
 .gemini
+.claude
 
 # System
 Thumbs.db

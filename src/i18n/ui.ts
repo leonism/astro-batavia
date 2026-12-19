@@ -3,7 +3,7 @@
  * Defines the translation strings for the user interface across supported languages.
  */
 
-import { SITE_TITLE, DEFAULT_LOCALE } from '../consts';
+import { SITE_TITLE, DEFAULT_LOCALE } from '@/consts';
 
 /**
  * Supported Languages.
@@ -87,6 +87,10 @@ export const ui = {
     'blog.tableOfContents': 'Table of Contents',
     'blog.showMore': 'Show more',
     'blog.showLess': 'Show less',
+    'blog.moreActions': 'More actions',
+    'blog.copyMarkdown': 'Copy as Markdown',
+    'blog.viewMarkdown': 'View as Markdown',
+    'blog.copied': 'Copied',
     'pagination.page': 'Page',
     'search.pageTitle': 'Search',
     'search.pageDescription': "Search through our articles and find what you're looking for",
@@ -235,6 +239,10 @@ export const ui = {
     'blog.tableOfContents': 'Tabla de Contenidos',
     'blog.showMore': 'Mostrar más',
     'blog.showLess': 'Mostrar menos',
+    'blog.moreActions': 'Más acciones',
+    'blog.copyMarkdown': 'Copiar como Markdown',
+    'blog.viewMarkdown': 'Ver como Markdown',
+    'blog.copied': 'Copiado',
     'pagination.page': 'Página',
     'search.pageTitle': 'Buscar',
     'search.pageDescription': 'Busca en nuestros artículos y encuentra lo que buscas',
@@ -383,6 +391,10 @@ export const ui = {
     'blog.tableOfContents': '目次',
     'blog.showMore': 'もっと見る',
     'blog.showLess': '少なく表示',
+    'blog.moreActions': 'その他の操作',
+    'blog.copyMarkdown': 'Markdownとしてコピー',
+    'blog.viewMarkdown': 'Markdownで表示',
+    'blog.copied': 'コピーしました',
     'pagination.page': 'ページ',
     'search.pageTitle': '検索',
     'search.pageDescription': '記事を検索して、お探しのコンテンツを見つけてください',

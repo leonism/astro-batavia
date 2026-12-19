@@ -1,6 +1,6 @@
 import { ui } from './ui';
 import type { TranslationKey } from './types';
-import { DEFAULT_LOCALE } from '../consts';
+import { DEFAULT_LOCALE } from '@/consts';
 
 export const defaultLang = DEFAULT_LOCALE;
 export { ui };

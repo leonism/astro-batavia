@@ -1,6 +1,522 @@
 @import 'tailwindcss';
 @plugin "@tailwindcss/typography";
 
+/* typeset (merged from typeset.css) */
+@layer components {
+  .typeset {
+    --typeset-font-body: inherit;
+    --typeset-font-heading: var(--font-heading);
+    --typeset-font-mono: var(--font-mono);
+    --typeset-size: 1em;
+    --typeset-leading: 1.75;
+    --typeset-flow: 1.25em;
+  }
+}
+
+@layer components {
+  .typeset {
+    font-family: var(--typeset-font-body);
+    font-size: calc(var(--typeset-size) * 1.125);
+    line-height: var(--typeset-leading);
+    color: var(--color-foreground, currentColor);
+    overflow-wrap: break-word;
+    margin-trim: block-start;
+
+    @media (min-width: 48rem), print {
+      font-size: var(--typeset-size);
+    }
+
+    --typeset-muted: var(
+      --color-muted-foreground,
+      color-mix(in oklab, currentColor 60%, transparent)
+    );
+    --typeset-rule: var(
+      --color-border,
+      color-mix(in oklab, currentColor 20%, transparent)
+    );
+  }
+
+  .typeset
+    *:not(
+      :where(
+        .not-typeset,
+        [data-not-typeset],
+        .not-typeset *,
+        [data-not-typeset] *,
+        .typeset [data-slot],
+        .typeset [data-slot] *
+      )
+    ) {
+    /* Paragraphs. */
+    &:where(p) {
+      margin-block-start: var(--typeset-flow);
+      margin-block-end: 0;
+    }
+
+    /* Headings. */
+    &:where(h1, h2, h3, h4, h5, h6) {
+      color: var(--color-foreground, currentColor);
+      font-family: var(--typeset-font-heading);
+      font-weight: 600;
+      margin-block-end: 0;
+    }
+    &:where(h1) {
+      font-size: 1.75em;
+      line-height: 1.3;
+      margin-block-start: var(--typeset-flow);
+    }
+    &:where(h2) {
+      font-size: 1.25em;
+      line-height: 1.4;
+      margin-block-start: calc(var(--typeset-flow) * 1.4);
+    }
+    &:where(h3) {
+      font-size: 1.125em;
+      line-height: 1.45;
+      margin-block-start: var(--typeset-flow);
+    }
+    &:where(h4) {
+      font-size: 1em;
+      line-height: 1.5;
+      margin-block-start: var(--typeset-flow);
+    }
+    &:where(h5) {
+      font-size: 0.875em;
+      line-height: 1.5;
+      font-weight: 500;
+      color: var(--typeset-muted);
+      margin-block-start: calc(var(--typeset-flow) / 0.875);
+    }
+    &:where(h6) {
+      font-size: 0.8125em;
+      line-height: 1.5;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--typeset-muted);
+      margin-block-start: calc(var(--typeset-flow) / 0.8125);
+    }
+    /* Anchors. */
+    &:where([id]) {
+      scroll-margin-block-start: var(--typeset-flow);
+    }
+
+    /* Headings own the space below them. */
+    &:where(h1 + *, h2 + *, h3 + *, h4 + *, h5 + *, h6 + *) {
+      margin-block-start: 1em;
+    }
+    &:where(:is(h1, h2, h3, h4) :is(code)) {
+      font-size: 0.9em;
+    }
+
+    /* Links. */
+    &:where(a) {
+      color: inherit;
+      font-weight: 500;
+      text-decoration-line: underline;
+      text-decoration-color: color-mix(in oklab, currentColor 30%, transparent);
+    }
+    &:where(a:hover) {
+      text-decoration-color: currentColor;
+    }
+    &:where(a:focus-visible) {
+      outline: 2px solid var(--color-ring, currentColor);
+      outline-offset: 2px;
+      border-radius: 0.125em;
+    }
+    &:where(:is(h1, h2, h3, h4, h5, h6) :is(a)) {
+      font-weight: inherit;
+    }
+
+    /* Inline semantics. */
+    &:where(strong, b) {
+      font-weight: 600;
+    }
+    &:where(:is(h1, h2, h3, h4) :is(strong, b)) {
+      font-weight: 600;
+    }
+    &:where(mark) {
+      background-color: color-mix(
+        in oklab,
+        oklch(0.86 0.17 95) 40%,
+        transparent
+      );
+      color: inherit;
+      padding: 0.05em 0.15em;
+      border-radius: 0.2em;
+    }
+    &:where(abbr[title]) {
+      text-decoration-line: underline;
+      text-decoration-style: dotted;
+      text-underline-offset: 0.2em;
+      cursor: help;
+    }
+    &:where(del, s) {
+      color: var(--typeset-muted);
+      text-decoration-line: line-through;
+    }
+    &:where(sup, sub) {
+      font-size: 0.75em;
+      line-height: 0;
+      position: relative;
+      vertical-align: baseline;
+    }
+    &:where(sup) {
+      top: -0.5em;
+    }
+    &:where(sub) {
+      bottom: -0.25em;
+    }
+    &:where(sup a) {
+      text-decoration-line: none;
+      font-weight: 500;
+    }
+
+    /* Lists. */
+    &:where(ul) {
+      list-style-type: disc;
+    }
+    &:where(ol) {
+      list-style-type: decimal;
+    }
+    &:where(ul ul) {
+      list-style-type: circle;
+    }
+    &:where(ul ul ul) {
+      list-style-type: square;
+    }
+    &:where(ol[type="a" i]) {
+      list-style-type: lower-alpha;
+    }
+    &:where(ol[type="i" i]) {
+      list-style-type: lower-roman;
+    }
+    &:where(ol[type="A" s]) {
+      list-style-type: upper-alpha;
+    }
+    &:where(ol[type="I" s]) {
+      list-style-type: upper-roman;
+    }
+    &:where(ul, ol) {
+      margin-block-start: var(--typeset-flow);
+      margin-block-end: 0;
+      padding-inline-start: 1.5em;
+    }
+    &:where(li) {
+      margin-block-start: 0.5em;
+      padding-inline-start: 0.4em;
+    }
+    &:where(li > p, li > ul, li > ol) {
+      margin-block-start: 0.5em;
+    }
+    &:where(ul > li)::marker {
+      color: var(--typeset-muted);
+    }
+    &:where(ol > li)::marker {
+      color: var(--typeset-muted);
+    }
+
+    /* GFM task lists. */
+    &:where(ul.contains-task-list) {
+      list-style-type: none;
+      padding-inline-start: 0.25em;
+    }
+    &:where(li.task-list-item > input[type="checkbox"]) {
+      margin-inline-end: 0.5em;
+      vertical-align: -0.1em;
+      accent-color: var(--color-primary, currentColor);
+    }
+
+    /* Disclosures. */
+    &:where(details) {
+      margin-block-start: var(--typeset-flow);
+      margin-block-end: 0;
+    }
+    &:where(summary) {
+      cursor: pointer;
+      font-weight: 500;
+    }
+    &:where(summary)::marker {
+      color: var(--typeset-muted);
+    }
+
+    /* Keyboard keys. */
+    &:where(kbd) {
+      font-family: inherit;
+      font-size: 0.85em;
+      font-weight: 500;
+      border: 1px solid var(--typeset-rule);
+      border-block-end-width: 2px;
+      border-radius: min(calc(var(--radius, 0.5em) * 0.6), 0.35em);
+      padding: 0.0625em 0.35em;
+    }
+
+    /* Definition lists. */
+    &:where(dl) {
+      margin-block-start: var(--typeset-flow);
+      margin-block-end: 0;
+    }
+    &:where(dt) {
+      font-weight: 500;
+      margin-block-start: 1em;
+    }
+    &:where(dt + dt) {
+      margin-block-start: 0.25em;
+    }
+    &:where(dd) {
+      margin-block-start: 0.25em;
+      margin-inline-start: 0;
+      padding-inline-start: 1em;
+      color: var(--typeset-muted);
+    }
+
+    /* Inline code. */
+    &:where(:not(pre) > code) {
+      background-color: var(
+        --color-muted,
+        color-mix(in oklab, currentColor 8%, transparent)
+      );
+      font-family: var(--typeset-font-mono);
+      font-size: 0.85em;
+      border-radius: min(calc(var(--radius, 0.5em) * 0.6), 0.35em);
+      padding: 0.125em 0.3em;
+    }
+
+    /* Code blocks. */
+    &:where(pre) {
+      background-color: var(
+        --color-muted,
+        color-mix(in oklab, currentColor 8%, transparent)
+      );
+      font-family: var(--typeset-font-mono);
+      font-size: 0.875em;
+      line-height: 1.5;
+      tab-size: 2;
+      direction: ltr;
+      border-radius: var(--radius, 0.5em);
+      padding: 0.75em 1em;
+      overflow-x: auto;
+      margin-block-start: calc(var(--typeset-flow) / 0.875);
+      margin-block-end: 0;
+    }
+    &:where(pre code) {
+      background-color: transparent;
+      font-family: inherit;
+      font-size: inherit;
+      padding: 0;
+      border-radius: 0;
+    }
+
+    /* Blockquote. */
+    &:where(blockquote) {
+      border-inline-start: 2px solid var(--typeset-rule);
+      padding-inline-start: 1em;
+      margin-block-start: var(--typeset-flow);
+      margin-block-end: 0;
+      margin-inline: 0;
+    }
+
+    /* Dividers. */
+    &:where(hr) {
+      border: 0;
+      border-block-start: 1px solid var(--typeset-rule);
+      margin-block-start: calc(var(--typeset-flow) * 2.4);
+      margin-block-end: 0;
+    }
+    &:where(hr + h1, hr + h2, hr + h3, hr + h4) {
+      margin-block-start: var(--typeset-flow);
+    }
+
+    /* GFM footnotes. */
+    &:where(.footnotes, [data-footnotes]) {
+      margin-block-start: calc(var(--typeset-flow) * 2);
+      border-block-start: 1px solid var(--typeset-rule);
+      padding-block-start: var(--typeset-flow);
+      font-size: 0.875em;
+      color: var(--typeset-muted);
+    }
+
+    /* Math. */
+    &:where(math[display="block"]) {
+      margin-block-start: var(--typeset-flow);
+      margin-block-end: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding-block: 0.25em;
+    }
+
+    /* Media. */
+    &:where(img, video) {
+      border-radius: var(--radius, 0.5em);
+      max-width: 100%;
+      height: auto;
+      margin-block-start: var(--typeset-flow);
+      margin-block-end: 0;
+    }
+    &:where(p img) {
+      margin-block-start: 0;
+    }
+    &:where(figure) {
+      margin-block-start: var(--typeset-flow);
+      margin-block-end: 0;
+      margin-inline: 0;
+    }
+    &:where(figcaption, caption) {
+      color: var(--typeset-muted);
+      font-size: 0.875em;
+      text-align: center;
+      margin-block-start: calc(0.75em / 0.875);
+    }
+    &:where(caption) {
+      caption-side: bottom;
+    }
+
+    /* Tables. Separators sit on cells, not tr:last-child: append-safe.
+       Bare tables stay real tables (keep their semantics) and wrap to fit. */
+    &:where(table) {
+      max-width: 100%;
+      font-size: 1em;
+      line-height: 1.5;
+      font-variant-numeric: tabular-nums;
+      border-collapse: separate;
+      border-spacing: 0;
+      border-block-end: 1px solid var(--typeset-rule);
+      margin-block-start: var(--typeset-flow);
+      margin-block-end: 0;
+    }
+
+    /* Horizontal scroll for any wide block. Wrap it and the wrapper owns the
+       flow margin. Tables shrink to fit, so widen the table to make it scroll
+       instead of compress. */
+    &:where(.typeset-scroll) {
+      overflow-x: auto;
+      margin-block-start: var(--typeset-flow);
+    }
+    &:where(.typeset-scroll > *) {
+      margin-block-start: 0;
+    }
+    &:where(.typeset-scroll table) {
+      width: max-content;
+      max-width: none;
+    }
+    &:where(thead th) {
+      font-weight: 500;
+      text-align: start;
+      white-space: nowrap;
+      padding: 0.65em 1em;
+    }
+    &:where(:is(tbody, tfoot) :is(td, th)) {
+      padding: 0.75em 1em;
+      text-align: start;
+      vertical-align: top;
+      border-block-start: 1px solid var(--typeset-rule);
+    }
+    &:where(tbody th, tfoot th) {
+      font-weight: 500;
+    }
+    &:where(th:first-child, td:first-child) {
+      padding-inline-start: 0;
+    }
+    &:where(th[align="center"], td[align="center"]) {
+      text-align: center;
+    }
+    &:where(th[align="right"], td[align="right"]) {
+      text-align: end;
+    }
+
+    /* Blocks inside list items keep the list's tighter rhythm. */
+    &:where(li > blockquote, li > table, li > figure) {
+      margin-block-start: 0.5em;
+    }
+    &:where(li > pre) {
+      margin-block-start: calc(0.5em / 0.875);
+    }
+
+    @media print {
+      &:where(pre, table, blockquote, figure) {
+        break-inside: avoid;
+      }
+      &:where(h1, h2, h3, h4) {
+        break-after: avoid;
+      }
+    }
+
+    /* Forced colors strips the code background, so give it a border. */
+    @media (forced-colors: active) {
+      &:where(:not(pre) > code) {
+        border: 1px solid;
+      }
+    }
+  }
+
+  /* Components (anything with data-slot) keep their own styles. A component
+     placed directly in the flow gets the same space above as a paragraph. */
+  .typeset
+    > :where([data-slot]):not(
+      :where(
+        .not-typeset,
+        [data-not-typeset],
+        .not-typeset *,
+        [data-not-typeset] *
+      )
+    ) {
+    margin-block-start: var(--typeset-flow);
+  }
+
+  /* First child adds no space above. Last so it wins ties. */
+  .typeset
+    > :where(:first-child):not(
+      :where(
+        .not-typeset,
+        [data-not-typeset],
+        .not-typeset *,
+        [data-not-typeset] *
+      )
+    ),
+  .typeset
+    > :where(:first-child)
+    > :where(:first-child):not(
+      :where(
+        .not-typeset,
+        [data-not-typeset],
+        .not-typeset *,
+        [data-not-typeset] *
+      )
+    ),
+  .typeset
+    :where(
+      li > :first-child,
+      blockquote > :first-child,
+      td > :first-child,
+      th > :first-child,
+      dd > :first-child,
+      figure > :first-child,
+      figure > picture > img
+    ):not(
+      :where(
+        .not-typeset,
+        [data-not-typeset],
+        .not-typeset *,
+        [data-not-typeset] *
+      )
+    ) {
+    margin-block-start: 0;
+  }
+}
+
+/* Site preset for rendered article markdown. */
+@layer components {
+  .typeset-blog {
+    --typeset-font-body: var(--font-sans);
+    --typeset-font-heading: var(--font-sans);
+    --typeset-font-mono: var(--font-mono);
+    --typeset-size: 1rem;
+    --typeset-leading: 1.75;
+    --typeset-flow: 1.25em;
+  }
+}
+
+
 /**
  * ==========================================================================
  * DESIGN TOKEN SYSTEM — Astro Batavia
@@ -401,23 +917,349 @@
     @apply animate-shimmer bg-linear-to-r from-gray-100 via-gray-200 to-gray-100 bg-size-[200px_100%] dark:from-gray-800 dark:via-gray-700 dark:to-gray-800;
   }
 
-  /* --- Code Block Copy Button --- */
-  .copy-code-button {
-    @apply absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-md border transition-all duration-200;
-    background-color: var(--ds-copy-bg);
-    border-color: var(--ds-copy-border);
-    color: var(--ds-copy-text);
+  /* --- Code Blocks (shadcn/base slots, Astro + Shiki) --- */
+  [data-slot="code-block"] {
+    --code-block-radius: 1rem;
+    --code-block-radius-sm: 0.75rem;
+    --code-block-gap: 0.25rem;
+    --code-block-pad: 1rem;
+    --code-block-pad-sm: 0.75rem;
+    position: relative;
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: var(--code-block-radius);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    background-color: hsl(var(--muted));
+    color: hsl(var(--foreground));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, hsl(var(--foreground)) 5%, transparent);
+  }
 
-    &:hover {
-      background-color: var(--ds-copy-bg-hover);
-      color: var(--ds-copy-text-hover);
-    }
+  .dark [data-slot="code-block"] {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, hsl(var(--foreground)) 10%, transparent);
+  }
 
-    &.copied {
-      background-color: var(--ds-copy-success-bg);
-      border-color: var(--ds-copy-success-border);
-      color: var(--ds-copy-success-text);
+  [data-slot="code-block"][data-variant="destructive"] {
+    --cb-destructive: hsl(0 84.2% 60.2%);
+    background-color: color-mix(in srgb, var(--cb-destructive) 5%, transparent);
+    color: var(--cb-destructive);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cb-destructive) 15%, transparent);
+  }
+
+  .dark [data-slot="code-block"][data-variant="destructive"] {
+    --cb-destructive: hsl(0 72% 62%);
+    background-color: color-mix(in srgb, var(--cb-destructive) 10%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cb-destructive) 20%, transparent);
+  }
+
+  [data-slot="code-block"][data-size="sm"] {
+    border-radius: var(--code-block-radius-sm);
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  [data-slot="code-block"]:has(> [data-slot="code-block-content"]:focus-visible) {
+    box-shadow:
+      0 0 0 3px hsl(var(--ring) / 0.3),
+      inset 0 0 0 1px color-mix(in srgb, hsl(var(--foreground)) 5%, transparent);
+    outline: none;
+  }
+
+  [data-slot="code-block-header"] {
+    display: flex;
+    min-width: 0;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.5rem;
+    padding: var(--code-block-pad) var(--code-block-pad) 0;
+    color: hsl(var(--muted-foreground));
+  }
+
+  [data-slot="code-block"][data-size="sm"] [data-slot="code-block-header"] {
+    padding: var(--code-block-pad-sm) var(--code-block-pad-sm) 0;
+  }
+
+  [data-slot="code-block"][data-variant="destructive"] [data-slot="code-block-header"],
+  [data-slot="code-block"][data-variant="destructive"] [data-slot="code-block-title"] {
+    color: var(--cb-destructive);
+  }
+
+  [data-slot="code-block-header"]:has(> [data-slot="code-block-title"]) {
+    min-width: 0;
+  }
+
+  [data-slot="code-block-title"] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    color: hsl(var(--foreground));
+  }
+
+  [data-slot="code-block"][data-size="sm"] [data-slot="code-block-title"] {
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  [data-slot="code-block-title"] svg {
+    pointer-events: none;
+    display: inline-block;
+    vertical-align: middle;
+    width: 1rem;
+    height: 1rem;
+    margin-inline-end: 0.375rem;
+  }
+
+  [data-slot="code-block"][data-size="sm"] [data-slot="code-block-title"] svg:not([class*="size-"]) {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+
+  [data-slot="code-block-actions"] {
+    margin: -0.25rem -0.375rem -0.25rem auto;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--code-block-gap);
+  }
+
+  [data-slot="code-block"] > [data-slot="code-block-actions"] {
+    position: absolute;
+    top: 0.75rem;
+    inset-inline-end: 0.75rem;
+    z-index: 10;
+    margin: 0;
+    opacity: 0;
+    transition: opacity 150ms ease;
+  }
+
+  [data-slot="code-block"][data-size="sm"] > [data-slot="code-block-actions"] {
+    top: 0.5rem;
+    inset-inline-end: 0.5rem;
+  }
+
+  [data-slot="code-block"]:hover > [data-slot="code-block-actions"],
+  [data-slot="code-block"]:focus-within > [data-slot="code-block-actions"] {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    [data-slot="code-block"] > [data-slot="code-block-actions"] {
+      opacity: 1;
     }
+  }
+
+  [data-slot="code-block"] > [data-slot="code-block-actions"] [data-slot="code-block-copy-button"] {
+    background-color: hsl(var(--background));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, hsl(var(--foreground)) 10%, transparent);
+  }
+
+  [data-slot="code-block-copy-button"] {
+    display: inline-flex;
+    width: 1.5rem;
+    height: 1.5rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: 0.9rem;
+    background-clip: padding-box;
+    background-color: transparent;
+    color: hsl(var(--muted-foreground));
+    font-size: 0.875rem;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+    outline: none;
+    user-select: none;
+    cursor: pointer;
+  }
+
+  [data-slot="code-block-copy-button"] svg {
+    pointer-events: none;
+    flex-shrink: 0;
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
+  [data-slot="code-block-copy-button"] [data-copy-icon="check"] {
+    display: none;
+  }
+
+  [data-slot="code-block-copy-button"][data-copied="true"] [data-copy-icon="copy"] {
+    display: none;
+  }
+
+  [data-slot="code-block-copy-button"][data-copied="true"] [data-copy-icon="check"] {
+    display: block;
+  }
+
+  [data-slot="code-block-copy-button"]:hover {
+    color: hsl(var(--foreground));
+    background-color: color-mix(in srgb, hsl(var(--foreground)) 5%, transparent);
+  }
+
+  .dark [data-slot="code-block-copy-button"]:hover {
+    background-color: color-mix(in srgb, hsl(var(--foreground)) 10%, transparent);
+  }
+
+  [data-slot="code-block-copy-button"]:focus-visible {
+    border-color: hsl(var(--ring));
+    box-shadow: 0 0 0 3px hsl(var(--ring) / 0.3);
+  }
+
+  [data-slot="code-block-copy-button"]:active:not([aria-haspopup]) {
+    transform: translateY(1px);
+  }
+
+  [data-slot="code-block-copy-button"][data-copy-error="true"] {
+    color: hsl(0 72% 50%);
+  }
+
+  [data-slot="code-block-content"] {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding: var(--code-block-pad);
+    text-align: start;
+    font-family: var(--font-mono);
+    line-height: 1.625;
+    outline: none;
+    scrollbar-width: thin;
+    --scroll-fade-size: min(12%, 2.5rem);
+  }
+
+  [data-slot="code-block"]:has([data-slot="code-block-header"]) [data-slot="code-block-content"] {
+    padding-top: 0.5rem;
+  }
+
+  [data-slot="code-block"]:has([data-slot="code-block-footer"]) [data-slot="code-block-content"] {
+    padding-bottom: 0.5rem;
+  }
+
+  [data-slot="code-block"][data-size="sm"] [data-slot="code-block-content"] {
+    padding: var(--code-block-pad-sm);
+  }
+
+  [data-slot="code-block"][data-size="sm"]:has([data-slot="code-block-header"]) [data-slot="code-block-content"] {
+    padding-top: 0.375rem;
+  }
+
+  [data-slot="code-block-content"]:focus-visible {
+    box-shadow: inset 0 0 0 3px hsl(var(--ring) / 0.3);
+    border-radius: inherit;
+  }
+
+  [data-slot="code-block-content"][data-wrap] {
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
+
+  [data-slot="code-block-code"] {
+    display: grid;
+    min-width: max-content;
+    min-height: 1lh;
+    align-content: start;
+  }
+
+  [data-slot="code-block-content"][data-wrap] [data-slot="code-block-code"],
+  [data-slot="code-block-code"][data-wrap] {
+    min-width: 0;
+  }
+
+  [data-slot="code-block-content"][data-numbered] [data-slot="code-block-code"],
+  [data-slot="code-block-code"][data-numbered] {
+    grid-template-columns: auto 1fr;
+  }
+
+  [data-slot="code-block-line"] {
+    position: relative;
+    display: block;
+    min-height: 1lh;
+    margin-inline: calc(var(--code-block-pad) * -1);
+    padding-inline: var(--code-block-pad);
+  }
+
+  [data-slot="code-block"][data-size="sm"] [data-slot="code-block-line"] {
+    margin-inline: calc(var(--code-block-pad-sm) * -1);
+    padding-inline: var(--code-block-pad-sm);
+  }
+
+  [data-slot="code-block-content"][data-numbered] [data-slot="code-block-line"],
+  [data-slot="code-block-code"][data-numbered] [data-slot="code-block-line"] {
+    grid-column: span 2;
+    display: grid;
+    grid-template-columns: subgrid;
+    column-gap: 0.75rem;
+    counter-increment: line;
+  }
+
+  [data-slot="code-block-content"][data-numbered] [data-slot="code-block-line"]::before,
+  [data-slot="code-block-code"][data-numbered] [data-slot="code-block-line"]::before {
+    content: counter(line);
+    min-width: 1.5rem;
+    text-align: end;
+    color: hsl(var(--muted-foreground));
+    user-select: none;
+  }
+
+  @supports (content: counter(line) / "") {
+    [data-slot="code-block-content"][data-numbered] [data-slot="code-block-line"]::before,
+    [data-slot="code-block-code"][data-numbered] [data-slot="code-block-line"]::before {
+      content: counter(line) / "";
+    }
+  }
+
+  [data-slot="code-block-line"][data-variant="highlighted"],
+  [data-slot="code-block-line"][data-variant="added"] {
+    background-color: color-mix(in srgb, hsl(var(--foreground)) 5%, transparent);
+  }
+
+  [data-slot="code-block-line"][data-variant="removed"] {
+    background-color: color-mix(in srgb, hsl(0 72% 50%) 10%, transparent);
+  }
+
+  [data-slot="code-block-line"][data-variant="removed"]::after,
+  [data-slot="code-block-line"][data-variant="added"]::after {
+    position: absolute;
+    inset-inline-start: 0.25rem;
+    top: 0;
+    color: hsl(var(--muted-foreground));
+    user-select: none;
+  }
+
+  [data-slot="code-block-line"][data-variant="removed"]::after {
+    content: "−";
+    color: hsl(0 72% 50%);
+  }
+
+  [data-slot="code-block-line"][data-variant="added"]::after {
+    content: "+";
+  }
+
+  [data-slot="code-block-line-content"] {
+    min-width: 0;
+  }
+
+  [data-slot="code-block-footer"] {
+    display: flex;
+    min-width: 0;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 var(--code-block-pad) var(--code-block-pad);
+    color: hsl(var(--muted-foreground));
+  }
+
+  [data-slot="code-block"][data-size="sm"] [data-slot="code-block-footer"] {
+    padding: 0 var(--code-block-pad-sm) var(--code-block-pad-sm);
   }
 
   /* --- Hero Background --- */
@@ -618,13 +1460,8 @@
   :where(h2):not(:where([class~='not-prose'] *)) { @apply text-2xl mt-12 mb-4 leading-snug; }
   :where(h3):not(:where([class~='not-prose'] *)) { @apply text-xl mt-8 mb-2; }
 
-  /* Code Blocks */
-  pre.astro-code {
-    @apply relative my-8 overflow-x-auto rounded-lg border p-4 text-sm leading-relaxed;
-    border-color: var(--ds-border-strong);
-    background-color: var(--tw-prose-pre-bg) !important;
-    color: var(--tw-prose-pre-code) !important;
-  }
+  /* Markdown code blocks are rendered as shadcn Code Block slots by rehype.
+     Keep inline-code styling below; block styling lives in [data-slot="code-block*"]. */
 
   :where(:not(pre) > code):not(:where([class~='not-prose'] *)) {
     @apply rounded-sm px-1.5 py-0.5 font-mono text-sm;
