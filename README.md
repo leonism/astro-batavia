@@ -102,9 +102,8 @@
 - **[@tailwindcss/typography](https://tailwindcss.com/docs/typography-plugin)** - Beautiful typographic defaults
 - **Custom Design System** - Centralized in `src/styles/global.css` using the `@theme` block
 
-### **Content & CMS**
+### **Content**
 
-- **[Decap CMS](https://decapcms.org/)** - Git-based content management
 - **[Zod](https://zod.dev/)** - Schema validation for content types
 - **[@astrojs/markdown-remark](https://docs.astro.build)** - Pluggable unified processor API
 
@@ -702,7 +701,6 @@ The ISC license is a permissive free software license that allows you to:
 
   <p>
     <a href="https://astro.build">🚀 Astro</a> •
-    <a href="https://tailwindcss.com">🎨 Tailwind CSS</a> •
-    <a href="https://decapcms.org">📝 Decap CMS</a>
+    <a href="https://tailwindcss.com">🎨 Tailwind CSS</a>
   </p>
 </div>
