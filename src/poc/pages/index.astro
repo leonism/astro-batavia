@@ -1,0 +1,27 @@
+---
+import { getEmDashCollection } from 'emdash';
+
+export const prerender = false;
+
+let posts: any[] = [];
+let error: string | null = null;
+try {
+  const result = await getEmDashCollection('posts');
+  posts = result?.entries ?? [];
+  error = result?.error ? String(result.error) : null;
+} catch (e: any) {
+  error = e?.message ?? String(e);
+}
+---
+<html lang="en">
+  <head><meta charset="utf-8" /><title>EmDash PoC</title></head>
+  <body>
+    <h1>EmDash PoC</h1>
+    <p>Isolated Stage 1 proof of concept route.</p>
+    {error && <p data-testid="error">Error: {error}</p>}
+    <p data-testid="count">Posts: {posts.length}</p>
+    <ul>
+      {posts.map((post: any) => <li>{post?.data?.title ?? post?.id}</li>)}
+    </ul>
+  </body>
+</html>

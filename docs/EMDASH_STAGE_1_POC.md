@@ -1,0 +1,185 @@
+# EmDash Stage 1 PoC
+
+## Status
+
+**Incomplete / No-Go for Stage 2 as executed in this environment.**
+
+Stage 1 was started only after confirming PR #129 was merged into `dev`. This PoC proves dependency installation and initial Astro/EmDash/Cloudflare integration wiring, but **did not** prove Cloudflare Worker runtime, EmDash admin, D1, R2, Portable Text lifecycle, block rendering, localization runtime, or draft/public security behavior. A local environment blocker prevented the required Cloudflare runtime build.
+
+## 1. Executive summary
+
+- PR #129 merged into `dev` (verified via GitHub API: merged `2026-12-19T16:31:11Z`, base `dev`).
+- Stage 1 branch created from latest `origin/dev` (`4a5dd36790ffeabb5e9621b35132f14a8f12f881`).
+- Packages installed successfully: `emdash@1.8.0`, `@emdash-cms/cloudflare@1.8.0`, `@astrojs/cloudflare@15.0.0`, `@astrojs/react@7.1.10`, `react@18.3.1`, `react-dom@18.3.1`, `cf@1.2.0` (dev).
+- Added isolated PoC wiring files: `astro.poc.config.mjs`, `cloudflare.config.ts`, `src/worker.ts`, `src/poc/live.config.ts` (moved out of default location to protect static build), `src/poc/emdash-poc-integration.mjs`, `src/poc/pages/*`.
+- `astro build --config astro.poc.config.mjs` failed before app build due local runtime blocker: workerd/miniflare cannot run on macOS 12.6.0 (requires macOS 13.5+).
+- Existing static app build (`pnpm run build:only`) was re-run after removing `src/live.config.ts` from default discovery; see command results below.
+- No production Cloudflare resources created/modified. No secrets committed. No existing content/routes/services removed.
+
+## 2. Architecture implemented (PoC wiring only)
+
+Isolated PoC config (not default):
+
+```text
+astro.poc.config.mjs (output: server, adapter: cloudflare, react + emdash integration, PoC route injection)
+  -> src/worker.ts (exports EmDashWorker/EmDashRoom/EmDashRoomSite/PluginBridge)
+  -> cloudflare.config.ts (D1/R2/DO bindings, nodejs_compat, cron trigger; names are PoC-local)
+  -> src/poc/live.config.ts (emdashLoader live collection) [must be copied to src/live.config.ts for PoC run]
+  -> src/poc/pages/* injected as /poc and /poc/page/[slug] (server routes)
+```
+
+Existing default static app remains configured by `astro.config.mjs` (`output: static`) and unchanged.
+
+## 3. Dependency versions and compatibility findings
+
+| Package | Version | Result |
+|---|---:|---|
+| Existing Astro | 7.5.2 | unchanged |
+| Node (local) | v22.23.5 | below repo engine `>=24` / `.nvmrc` 24; install/build attempted anyway |
+| emdash | 1.8.0 | installed |
+| @emdash-cms/cloudflare | 1.8.0 | installed |
+| @astrojs/cloudflare | 15.0.0 | installed; peer `astro:^7.5.0` matches repo |
+| @astrojs/react | 7.1.10 | installed |
+| react/react-dom | 18.3.1 | installed |
+| cf (CLI) | 1.2.0 | installed (dev) |
+
+Findings:
+- npm/pnpm install succeeded (peer warnings for unrelated TS-eslint vs TS 7.x already present in repo ecosystem).
+- workerd build script was ignored by pnpm (`pnpm approve-builds` needed if used).
+- `@astrojs/cloudflare@15` PoC build path required local workerd/miniflare runtime and failed on macOS 12.6.0.
+- `astro.config` + emdash integration wiring compiles to the point of Cloudflare/miniflare initialization; runtime validation blocked.
+- `src/live.config.ts` is auto-discovered by Astro; leaving it in `src/` broke default static build. It was moved to `src/poc/live.config.ts` to preserve existing app.
+
+## 4. Installation instructions
+
+```bash
+pnpm install
+# Stage 1 PoC deps already recorded in package.json/lockfile on this branch:
+# emdash @emdash-cms/cloudflare @astrojs/cloudflare @astrojs/react react react-dom cf
+```
+
+## 5. Local development instructions (intended)
+
+> Not fully validated in this environment due macOS 12.6.0 workerd blocker.
+
+```bash
+cp src/poc/live.config.ts src/live.config.ts
+pnpm exec astro dev --config astro.poc.config.mjs
+# cleanup after PoC run:
+rm src/live.config.ts
+```
+
+## 6. Required environment variables
+
+Do not commit real values.
+
+- `EMDASH_ENCRYPTION_KEY` (required for EmDash secrets/plugin settings)
+- Cloudflare local/dev bindings via wrangler/miniflare: `DB` (D1), `MEDIA` (R2), `EMDASH_ROOMS` (DO)
+- Optional: `EMDASH_SITE_URL` for preview/passkey domain binding (per docs)
+
+## 7. D1 setup and migration instructions (intended)
+
+- Use isolated D1 binding `DB` (`astro-batavia-emdash-poc`) in `cloudflare.config.ts`.
+- For local dev, use Astro/wrangler local D1 state (miniflare). Not executed here.
+- For deployed isolated PoC, run `pnpm build --config astro.poc.config.mjs` then `pnpm exec cf deploy --prebuilt` after auth; EmDash auto-applies migrations on first request (default mode) unless large migration requires CLI.
+
+## 8. R2 setup instructions (intended)
+
+- Use isolated R2 binding `MEDIA` (`astro-batavia-emdash-poc-media`) in `cloudflare.config.ts`.
+- Validate upload/list/render via EmDash admin + media route. Not executed here.
+
+## 9. Worker configuration
+
+- `cloudflare.config.ts`: worker name `astro-batavia-emdash-poc`, `nodejs_compat`, cron `* * * * *`, D1/R2/DO bindings, `EmDashRoom` sqlite export.
+- `src/worker.ts`: exports `EmDashWorker` default + `EmDashRoom`/`EmDashRoomSite`/`PluginBridge`.
+- `astro.poc.config.mjs`: `output:'server'`, `@astrojs/cloudflare()` adapter, React + EmDash integrations, D1/R2 adapters.
+
+## 10. EmDash administrative access instructions (intended)
+
+- Start PoC dev server (`astro.poc.config.mjs`).
+- Open `/_emdash/admin/`.
+- Complete setup wizard / sign in with configured auth.
+- Not executed in this environment.
+
+## 11. Content model implemented
+
+No runtime-backed EmDash schema created (blocked before runtime). PoC code includes route scaffolding for:
+- Posts collection query (`getEmDashCollection('posts')`) on `/poc`.
+- Page entry query (`getEmDashEntry('pages', { slug })`) on `/poc/page/[slug]`.
+
+Intended Stage 1 schema (not implemented): posts, authors, pages, blocks (hero/featureGrid/cta/featuredPosts/faq), locales en/es/ja.
+
+## 12. Portable Text implementation
+
+Not implemented/validated. Blocker prevented runtime.
+
+## 13. Custom block implementation
+
+Not implemented/validated. Existing Astro components identified for reuse in Stage 0 remain target mapping.
+
+## 14. Localization implementation
+
+Not implemented/validated.
+
+## 15. Draft/published content security findings
+
+Not validated. No public/draft runtime evidence.
+
+## 16. Test results and actual command output summaries
+
+| Command | Result |
+|---|---|
+| `git fetch origin --prune` | pass |
+| PR #129 merge check (GitHub API) | `state=closed merged=True merged_at=2026-12-19T16:31:11Z base=dev` |
+| `git checkout -B codex/emdash-stage-1-poc origin/dev` | pass (`4a5dd36`) |
+| `pnpm add emdash@1.8.0 @emdash-cms/cloudflare@1.8.0 @astrojs/cloudflare@15.0.0 @astrojs/react@7.1.10 react@^18.3.1 react-dom@^18.3.1` | pass (2m45s); workerd build script ignored |
+| `pnpm add -D cf@^1.1.0` | pass (`cf@1.2.0`) |
+| `pnpm exec astro build --config astro.poc.config.mjs` | **fail**: workerd/miniflare unsupported on macOS 12.6.0 (requires 13.5+) |
+| `pnpm run build:only` (default static app, before fix) | **fail** after adding `src/live.config.ts` (`virtual:emdash/media-providers` unresolved) |
+| move `src/live.config.ts` -> `src/poc/live.config.ts` | applied to protect default build |
+| `pnpm run build:only` (default static app, after fix) | **pass** (exit 0). 445 pages built; HTML minification completed. |
+| `git diff --check` | pass |
+| `pnpm test --run` | **fail (pre-existing/no tests)**: "No test files found, exiting with code 1" |
+| `pnpm run lint` | **fail (pre-existing tooling mismatch)**: `typescript-eslint does not support TS 7.0` |
+| `pnpm run format:check` | not re-run; known repo-wide pre-existing failure (Stage 0 evidence) |
+
+## 17. Known limitations
+
+- No Cloudflare Worker runtime validation on this machine.
+- No EmDash admin/auth flow validation.
+- No D1/R2 runtime CRUD/media proof.
+- No Portable Text rendering proof.
+- No custom block rendering proof.
+- No locale/translation runtime proof.
+- No draft/public access security proof.
+- PoC pages are isolated and not wired into production routes; live config requires manual copy to `src/live.config.ts` for PoC.
+
+## 18. Technical risks
+
+- macOS/tooling blocker may mask further incompatibilities.
+- `src/live.config.ts` auto-discovery conflicts with static default build unless isolated.
+- Adding EmDash deps introduces large dependency surface and peer warning noise.
+- Astro 7.5.2 + `@astrojs/cloudflare@15` peer is narrow; runtime still unproven.
+- Worker runtime differences may break existing Node-dependent code paths (middleware/markdown negotiation/scripts).
+
+## 19. Recommended Stage 2 architecture
+
+Do not proceed to Stage 2 until Stage 1 passes on supported environment (macOS 13.5+ / Linux CI) with isolated Cloudflare dev resources.
+
+Recommended next step:
+1. Run PoC on supported runner.
+2. Validate EmDash admin + D1 + R2 + Portable Text + 5 blocks + 3 locales + draft isolation.
+3. Only then design Stage 2 isolated staging Worker/D1/R2/cron/secrets.
+
+## 20. Explicit go/no-go recommendation
+
+**No-Go** for Stage 2 (and no migration). Feasibility gate not passed due missing runtime evidence.
+
+## Unresolved decisions
+
+- Supported local/CI environment for workerd/miniflare (macOS 13.5+ or Linux).
+- Whether to keep dual config (`astro.config.mjs` static + `astro.poc.config.mjs` server) during migration phases.
+- How to isolate `src/live.config.ts` without breaking default build.
+- EmDash auth mode and secrets management for staging.
+- D1/R2 provisioning owner and naming.
+- Whether to enable DO co-editing in PoC/staging.
