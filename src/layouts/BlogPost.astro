@@ -9,7 +9,7 @@ import BlogPostMeta from '@/components/blog/BlogPostMeta.astro';
 import BlogPostTags from '@/components/blog/BlogPostTags.astro';
 import BlogPostHero from '@/components/blog/BlogPostHero.astro';
 import { SITE_TITLE, SITE_URL, SOCIAL_LINKS } from '@/consts';
-import { getLangFromUrl, useTranslations, getLocalizedPath } from '@/i18n/utils';
+import { getLangFromUrl, useTranslations, getLocalizedPath, slugifyTag } from '@/i18n/utils';
 import { BlogService } from '@/services/BlogService';
 import { getEntry } from 'astro:content';
 import type { LanguageKey } from '@/i18n/types';
@@ -52,14 +52,46 @@ const allLangPosts = await BlogService.getPostsByLocale(lang);
 const { previousPost, nextPost } = BlogService.getPostNavigation(allLangPosts, slug);
 const relatedPosts = BlogService.getRelatedPosts(allLangPosts, slug, tags);
 
-// Resolve author sameAs links from authors collection
+const pagePath = Astro.url.pathname.replace(/\/$/, '');
+const mdAlternate = new URL(`${pagePath}.md`, Astro.url).href;
+const txtAlternate = new URL(`${pagePath}.txt`, Astro.url).href;
+
+// Resolve author details from authors collection
 let authorSameAs: string[] = [];
+let authorEntry: any = null;
 if (author) {
-  const authorEntry = await BlogService.getAuthorDetails(author);
+  authorEntry = await BlogService.getAuthorDetails(author);
   if (authorEntry) {
     authorSameAs = authorEntry.data.sameAs || [];
   }
 }
+
+const siteBase = (Astro.site?.href || Astro.url.origin).replace(/\/$/, '');
+const authorSlug = author ? slugifyTag(author) : '';
+const authorProfileUrl = author ? new URL(getLocalizedPath(`/blog/authors/${authorSlug}`, lang), siteBase).href : undefined;
+const authorImageAbs = authorEntry?.data?.avatar
+  ? new URL(authorEntry.data.avatar, siteBase).href
+  : (authorURL ? undefined : undefined);
+const personJsonLd = author ? {
+  '@context': 'https://schema.org',
+  '@type': 'ProfilePage',
+  dateModified: (updatedDate || pubDate).toISOString().slice(0, 10),
+  mainEntity: {
+    '@type': 'Person',
+    '@id': authorProfileUrl ? `${authorProfileUrl}#person` : `${Astro.url.href}#person`,
+    name: author,
+    ...(authorEntry?.data?.role ? { jobTitle: authorEntry.data.role } : {}),
+    ...(authorEntry?.data?.bio ? { description: authorEntry.data.bio } : {}),
+    ...(authorProfileUrl ? { url: authorProfileUrl } : (authorURL ? { url: authorURL } : {})),
+    ...(authorImageAbs ? { image: authorImageAbs } : {}),
+    worksFor: {
+      '@type': 'Organization',
+      name: SITE_TITLE,
+      url: siteBase,
+    },
+    ...(authorSameAs.length ? { sameAs: authorSameAs } : (authorEntry?.data?.social ? { sameAs: Object.values(authorEntry.data.social).filter(Boolean) } : {})),
+  },
+} : null;
 ---
 
 <Layout
@@ -72,7 +104,7 @@ if (author) {
   publishedTime={pubDate.toISOString()}
   modifiedTime={updatedDate?.toISOString()}
   author={author}
-  authorUrl={authorURL}
+  authorUrl={authorProfileUrl ?? authorURL}
   authorSameAs={authorSameAs}
   articleDate={pubDate}
   tags={tags || []}
@@ -97,7 +129,10 @@ if (author) {
   creditText={creditText}
   copyrightNotice={copyrightNotice}
   creator={creator}
+  alternateMarkdown={mdAlternate}
+  alternateText={txtAlternate}
 >
+  {personJsonLd && <script type="application/ld+json" set:html={JSON.stringify(personJsonLd)} />}
   <main id="main-content">
     {/* 2-column grid on desktop: [TOC sidebar | article content] */}
     <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -124,7 +159,7 @@ if (author) {
           </header>
 
           {/* Article content */}
-          <div class="prose prose-base max-w-none dark:prose-invert">
+          <div class="typeset typeset-blog max-w-none">
             <slot />
           </div>
 
@@ -140,66 +175,3 @@ if (author) {
     </div>
   </main>
 </Layout>
-
-<script>
-  /**
-   * Code Copy Button Logic
-   */
-  const initCopyButtons = () => {
-    const codeBlocks = document.querySelectorAll('pre.astro-code');
-
-    codeBlocks.forEach((block) => {
-      // 1. Avoid duplicate buttons on re-init
-      if (block.querySelector('.copy-code-button')) return;
-
-      // 2. Ensure the block is a hover group
-      block.classList.add('group');
-
-      // 3. Create the copy button
-      const button = document.createElement('button');
-      button.className = 'copy-code-button';
-      button.type = 'button';
-      button.ariaLabel = 'Copy code to clipboard';
-      button.innerHTML = `
-        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-        </svg>
-      `;
-
-      // 4. Add click event handler
-      button.addEventListener('click', async () => {
-        const codeText = block.querySelector('code')?.innerText || block.textContent || '';
-
-        try {
-          await navigator.clipboard.writeText(codeText);
-
-          // Success feedback
-          button.classList.add('copied');
-          button.innerHTML = `
-            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
-          `;
-
-          // Reset feedback after 2 seconds
-          setTimeout(() => {
-            button.classList.remove('copied');
-            button.innerHTML = `
-              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-              </svg>
-            `;
-          }, 2000);
-        } catch (err) {
-          console.error('Failed to copy text: ', err);
-        }
-      });
-
-      // 5. Append button to the code block
-      block.appendChild(button);
-    });
-  };
-
-  // Run on page load and after Astro View Transitions
-  document.addEventListener('astro:page-load', initCopyButtons);
-</script>

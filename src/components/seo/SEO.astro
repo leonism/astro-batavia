@@ -38,6 +38,8 @@ export interface Props {
   };
   prev?: string;
   next?: string;
+  alternateMarkdown?: string;
+  alternateText?: string;
   faqs?: Array<{ question: string; answer: string }>;
   review?: any;
   license?: string;
@@ -72,6 +74,8 @@ const {
   video,
   prev,
   next,
+  alternateMarkdown,
+  alternateText,
   faqs = [],
   review,
   license,
@@ -367,6 +371,8 @@ const jsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': grap
   <link rel="alternate" hreflang={hreflang} href={href} />
 ))}
 <link rel="alternate" hreflang="x-default" href={alternateUrls['en'] ?? canonicalUrl} />
+{alternateMarkdown && <link rel="alternate" type="text/markdown" href={alternateMarkdown} title="Markdown version" />}
+{alternateText && <link rel="alternate" type="text/plain" href={alternateText} title="LLM context" />}
 
 <!-- ── Pagination ───────────────────────────────────────────── -->
 {prev && <link rel="prev" href={prev} />}

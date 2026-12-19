@@ -13,6 +13,7 @@ export { ui };
  */
 export function getLangFromUrl(url: URL) {
   if (!url || !url.pathname) return DEFAULT_LOCALE;
+
   const segments = url.pathname.split('/').filter(Boolean);
   const lang = segments[0];
   if (lang && lang in ui) return lang as keyof typeof ui;

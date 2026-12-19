@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { remarkReadingTime } from './src/utils/remark-reading-time.mts';
 import { SITE_URL } from './src/consts.ts';
 import { unified } from '@astrojs/markdown-remark';
+import { rehypeCodeBlock } from './src/utils/rehype-code-block.mts';
 import htmlMinifier from './src/integrations/html-minifier.mjs';
 import mdx from '@astrojs/mdx';
 import partytown from '@astrojs/partytown';
@@ -101,6 +102,7 @@ export default defineConfig({
     },
     processor: unified({
       remarkPlugins: [remarkReadingTime],
+      rehypePlugins: [rehypeCodeBlock],
     }),
   },
   vite: {

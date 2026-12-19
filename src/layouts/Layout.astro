@@ -39,6 +39,8 @@ export interface Props {
   prev?: string;
   next?: string;
   noindex?: boolean;
+  alternateMarkdown?: string;
+  alternateText?: string;
   collectionPosts?: Array<{
     title: string;
     url: string;
@@ -94,5 +96,94 @@ if (!Astro.props.breadcrumbs && breadcrumbs.length > 1) {
       <Footer />
     </div>
     <GlobalWidgets />
+    <script>
+      const copiedResetTimers = new WeakMap<HTMLButtonElement, number>();
+
+      const getCodeBlockText = (block: HTMLElement): string => {
+        const lineContents = block.querySelectorAll<HTMLElement>(
+          '[data-slot="code-block-line-content"]',
+        );
+
+        if (lineContents.length > 0) {
+          return Array.from(lineContents, (line) => {
+            const text = line.textContent ?? '';
+            return text === '\n' ? '' : text;
+          }).join('\n');
+        }
+
+        return (block.querySelector('[data-slot="code-block-content"]')?.textContent ?? '').replace(
+          /\n$/,
+          '',
+        );
+      };
+
+      const setCopyState = (
+        button: HTMLButtonElement,
+        state: 'idle' | 'copied' | 'error',
+      ): void => {
+        const actions = button.closest('[data-slot="code-block-actions"]');
+        const liveRegion = actions?.querySelector<HTMLElement>('[aria-live="polite"]');
+
+        delete button.dataset.copied;
+        delete button.dataset.copyError;
+        button.setAttribute('aria-label', 'Copy');
+        if (liveRegion) liveRegion.textContent = '';
+
+        if (state === 'idle') return;
+
+        const failed = state === 'error';
+        if (failed) {
+          button.dataset.copyError = 'true';
+          button.setAttribute('aria-label', 'Copy failed');
+        } else {
+          button.dataset.copied = 'true';
+          button.setAttribute('aria-label', 'Copied');
+        }
+        if (liveRegion) liveRegion.textContent = failed ? 'Copy failed' : 'Copied';
+
+        const previousTimer = copiedResetTimers.get(button);
+        if (previousTimer !== undefined) window.clearTimeout(previousTimer);
+        const timer = window.setTimeout(() => {
+          copiedResetTimers.delete(button);
+          setCopyState(button, 'idle');
+        }, 2000);
+        copiedResetTimers.set(button, timer);
+      };
+
+      const copyCodeBlock = async (button: HTMLButtonElement): Promise<void> => {
+        const block = button.closest<HTMLElement>('[data-slot="code-block"]');
+        if (!block) return;
+
+        const previousTimer = copiedResetTimers.get(button);
+        if (previousTimer !== undefined) {
+          window.clearTimeout(previousTimer);
+          copiedResetTimers.delete(button);
+        }
+
+        try {
+          if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+          await navigator.clipboard.writeText(getCodeBlockText(block));
+          setCopyState(button, 'copied');
+        } catch {
+          setCopyState(button, 'error');
+        }
+      };
+
+      const initializedCopyButtons = new WeakSet<HTMLButtonElement>();
+
+      const initCodeBlockCopy = (): void => {
+        document
+          .querySelectorAll<HTMLButtonElement>('[data-slot="code-block-copy-button"]')
+          .forEach((button) => {
+            if (initializedCopyButtons.has(button)) return;
+            initializedCopyButtons.add(button);
+            button.addEventListener('click', () => {
+              void copyCodeBlock(button);
+            });
+          });
+      };
+
+      document.addEventListener('astro:page-load', initCodeBlockCopy);
+    </script>
   </body>
 </html>

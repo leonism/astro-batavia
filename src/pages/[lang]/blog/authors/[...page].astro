@@ -161,6 +161,39 @@ let authorDetails: CollectionEntry<"authors"> | null = null;
 if (type === "detail" && authorName) {
   authorDetails = await BlogService.getAuthorDetails(authorName);
 }
+
+const siteBase = (Astro.site?.href || Astro.url.origin).replace(/\/$/, '');
+const authorPageUrl = Astro.url.href;
+const authorMd = new URL(`${Astro.url.pathname.replace(/\/$/, '')}.md`, Astro.url).href;
+const authorTxt = new URL(`${Astro.url.pathname.replace(/\/$/, '')}.txt`, Astro.url).href;
+const authorImageAbs = authorDetails?.data.avatar
+  ? new URL(authorDetails.data.avatar, siteBase).href
+  : undefined;
+
+const personJsonLd = type === 'detail' && authorName
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'ProfilePage',
+      dateModified: (page.data?.[0]?.data?.editDate || page.data?.[0]?.data?.pubDate || new Date()).toISOString().slice(0, 10),
+      mainEntity: {
+        '@type': 'Person',
+        '@id': `${authorPageUrl}#person`,
+        name: authorName,
+        ...(authorDetails?.data.role ? { jobTitle: authorDetails.data.role } : {}),
+        ...(authorDetails?.data.bio ? { description: authorDetails.data.bio } : {}),
+        url: authorPageUrl,
+        ...(authorImageAbs ? { image: authorImageAbs } : {}),
+        worksFor: {
+          '@type': 'Organization',
+          name: 'Astro Batavia',
+          url: siteBase,
+        },
+        ...(authorDetails?.data.social && Object.values(authorDetails.data.social).some(Boolean)
+          ? { sameAs: Object.values(authorDetails.data.social).filter(Boolean) }
+          : (authorDetails?.data.sameAs?.length ? { sameAs: authorDetails.data.sameAs } : {})),
+      },
+    }
+  : null;
 ---
 
 <Layout
@@ -180,7 +213,13 @@ if (type === "detail" && authorName) {
           ? `${authorName}が執筆した記事`
           : `Articles written by ${authorName}`)}
   lang={locale}
+  type={type === "detail" ? "profile" : "collection"}
+  image={authorImageAbs}
+  imageAlt={type === "detail" ? authorName : undefined}
+  alternateMarkdown={authorMd}
+  alternateText={authorTxt}
 >
+  {personJsonLd && <script type="application/ld+json" set:html={JSON.stringify(personJsonLd)} />}
   <div class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
     {
       type === "index" ? (
