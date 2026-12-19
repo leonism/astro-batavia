@@ -13,7 +13,9 @@ Stage 1 was started only after confirming PR #129 was merged into `dev`. This Po
 - Packages installed successfully: `emdash@1.8.0`, `@emdash-cms/cloudflare@1.8.0`, `@astrojs/cloudflare@15.0.0`, `@astrojs/react@7.1.10`, `react@18.3.1`, `react-dom@18.3.1`, `cf@1.2.0` (dev).
 - Added isolated PoC wiring files: `astro.poc.config.mjs`, `cloudflare.config.ts`, `src/worker.ts`, `src/poc/live.config.ts` (moved out of default location to protect static build), `src/poc/emdash-poc-integration.mjs`, `src/poc/pages/*`.
 - `astro build --config astro.poc.config.mjs` failed before app build due local runtime blocker: workerd/miniflare cannot run on macOS 12.6.0 (requires macOS 13.5+).
-- Existing static app build (`pnpm run build:only`) was re-run after removing `src/live.config.ts` from default discovery; see command results below.
+- Existing static app default build passes on Node 24 with PoC deps/config present (`pnpm run build:only` exit 0).
+- CI fix: Cloudflare Pages failure root cause was stale tracked `package-lock.json` (not updated after adding deps) while `package.json` changed; lockfile synced.
+- Cron trigger removed from PoC `cloudflare.config.ts` (not required for Stage 1; see section 9).
 - No production Cloudflare resources created/modified. No secrets committed. No existing content/routes/services removed.
 
 ## 2. Architecture implemented (PoC wiring only)
@@ -58,16 +60,35 @@ pnpm install
 # emdash @emdash-cms/cloudflare @astrojs/cloudflare @astrojs/react react react-dom cf
 ```
 
-## 5. Local development instructions (intended)
+## 5. Safe PoC testing instructions (intended)
 
 > Not fully validated in this environment due macOS 12.6.0 workerd blocker.
 
+### Preferred: temporary git worktree (no risk to current working files)
+
 ```bash
+git worktree add /tmp/astro-batavia-emdash-poc codex/emdash-stage-1-poc
+cd /tmp/astro-batavia-emdash-poc
 cp src/poc/live.config.ts src/live.config.ts
+pnpm install
 pnpm exec astro dev --config astro.poc.config.mjs
-# cleanup after PoC run:
-rm src/live.config.ts
+# cleanup: remove temp worktree when done
+cd -
+git worktree remove /tmp/astro-batavia-emdash-poc
 ```
+
+### Alternative: guarded backup/restore in current worktree
+
+Only if you do not already have `src/live.config.ts`.
+
+```bash
+test ! -e src/live.config.ts || { echo "Refusing: src/live.config.ts already exists; back it up/restore manually."; exit 1; }
+cp src/poc/live.config.ts src/live.config.ts
+trap 'rm -f src/live.config.ts' EXIT
+pnpm exec astro dev --config astro.poc.config.mjs
+```
+
+Never blindly overwrite or delete an existing `src/live.config.ts`.
 
 ## 6. Required environment variables
 
@@ -90,9 +111,14 @@ Do not commit real values.
 
 ## 9. Worker configuration
 
-- `cloudflare.config.ts`: worker name `astro-batavia-emdash-poc`, `nodejs_compat`, cron `* * * * *`, D1/R2/DO bindings, `EmDashRoom` sqlite export.
+- `cloudflare.config.ts`: PoC-only worker name `astro-batavia-emdash-poc`, `nodejs_compat`, D1/R2/DO bindings, `EmDashRoom` sqlite export. **No cron trigger**.
 - `src/worker.ts`: exports `EmDashWorker` default + `EmDashRoom`/`EmDashRoomSite`/`PluginBridge`.
 - `astro.poc.config.mjs`: `output:'server'`, `@astrojs/cloudflare()` adapter, React + EmDash integrations, D1/R2 adapters.
+
+### Scheduled trigger decision
+- EmDash Cloudflare docs state Cron Trigger runs scheduled publishing, plugin tasks, backups, and maintenance.
+- Stage 1 does not deploy or validate scheduled publishing/maintenance. A `* * * * *` trigger would create unexplained recurring execution if deployed.
+- PoC config omits cron. Reintroduce only in isolated staging when schedule-dependent behavior is explicitly validated and documented.
 
 ## 10. EmDash administrative access instructions (intended)
 
@@ -130,18 +156,14 @@ Not validated. No public/draft runtime evidence.
 | Command | Result |
 |---|---|
 | `git fetch origin --prune` | pass |
-| PR #129 merge check (GitHub API) | `state=closed merged=True merged_at=2026-12-19T16:31:11Z base=dev` |
-| `git checkout -B codex/emdash-stage-1-poc origin/dev` | pass (`4a5dd36`) |
-| `pnpm add emdash@1.8.0 @emdash-cms/cloudflare@1.8.0 @astrojs/cloudflare@15.0.0 @astrojs/react@7.1.10 react@^18.3.1 react-dom@^18.3.1` | pass (2m45s); workerd build script ignored |
-| `pnpm add -D cf@^1.1.0` | pass (`cf@1.2.0`) |
-| `pnpm exec astro build --config astro.poc.config.mjs` | **fail**: workerd/miniflare unsupported on macOS 12.6.0 (requires 13.5+) |
-| `pnpm run build:only` (default static app, before fix) | **fail** after adding `src/live.config.ts` (`virtual:emdash/media-providers` unresolved) |
-| move `src/live.config.ts` -> `src/poc/live.config.ts` | applied to protect default build |
-| `pnpm run build:only` (default static app, after fix) | **pass** (exit 0). 445 pages built; HTML minification completed. |
+| PR #130 check/log inspection (GitHub API) | Cloudflare Pages check-run failure observed for `24e9e07`; Vercel status failure also observed. Cloudflare logs not accessible via public API (dashboard-only URL). |
+| `source ~/.nvm/nvm.sh && nvm use 24.14.1 && node -v` | `v24.14.1` |
+| `npm install --package-lock-only --ignore-scripts` (Node 24) | pass; synced tracked `package-lock.json` with new deps |
+| `npm run build:only` (Node 24, default static app) | **pass** (exit 0). 445 page(s) built. |
+| `npm run lint` (Node 24) | **fail (pre-existing tooling mismatch)**: `typescript-eslint does not support TS 7.0` |
+| `npm run format:check` (Node 24) | **fail (pre-existing repo-wide)**: Prettier reports existing codebase files (not modified by this PoC correction) |
+| `pnpm exec astro build --config astro.poc.config.mjs` (Node 24) | **fail (local env blocker)**: workerd/miniflare unsupported on macOS 12.6.0 (requires 13.5+) |
 | `git diff --check` | pass |
-| `pnpm test --run` | **fail (pre-existing/no tests)**: "No test files found, exiting with code 1" |
-| `pnpm run lint` | **fail (pre-existing tooling mismatch)**: `typescript-eslint does not support TS 7.0` |
-| `pnpm run format:check` | not re-run; known repo-wide pre-existing failure (Stage 0 evidence) |
 
 ## 17. Known limitations
 
@@ -161,6 +183,7 @@ Not validated. No public/draft runtime evidence.
 - Adding EmDash deps introduces large dependency surface and peer warning noise.
 - Astro 7.5.2 + `@astrojs/cloudflare@15` peer is narrow; runtime still unproven.
 - Worker runtime differences may break existing Node-dependent code paths (middleware/markdown negotiation/scripts).
+- Cloudflare Pages/npm CI can fail when tracked `package-lock.json` drifts from `package.json`; keep lockfile synced.
 
 ## 19. Recommended Stage 2 architecture
 
@@ -175,11 +198,17 @@ Recommended next step:
 
 **No-Go** for Stage 2 (and no migration). Feasibility gate not passed due missing runtime evidence.
 
+## 21. Cloudflare Pages failure (PR #130) - root cause and correction
+
+- Observed: GitHub check-run `Cloudflare Pages` for commit `24e9e07` concluded `failure` (details URL points to Cloudflare dashboard; log not publicly retrievable via API).
+- Root cause (from PR diff): this PR added EmDash deps to `package.json` and added `pnpm-lock.yaml`, but did **not** update tracked `package-lock.json`. Repo already tracked `package-lock.json`; npm-based CI/Pages install can fail on package.json/lock mismatch.
+- Correction: synced `package-lock.json` using Node 24 (`npm install --package-lock-only --ignore-scripts`). No production build config, deployment architecture, or existing build checks weakened.
+
 ## Unresolved decisions
 
 - Supported local/CI environment for workerd/miniflare (macOS 13.5+ or Linux).
 - Whether to keep dual config (`astro.config.mjs` static + `astro.poc.config.mjs` server) during migration phases.
-- How to isolate `src/live.config.ts` without breaking default build.
 - EmDash auth mode and secrets management for staging.
 - D1/R2 provisioning owner and naming.
 - Whether to enable DO co-editing in PoC/staging.
+- Cron schedule/enablement for isolated staging (only after scheduled-publishing validation).

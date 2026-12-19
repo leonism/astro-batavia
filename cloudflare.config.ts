@@ -1,16 +1,20 @@
-import { bindings, defineConfig, exports, triggers } from 'cf/config';
+import { bindings, defineConfig, exports } from 'cf/config';
 
+/**
+ * Stage 1 PoC-only Cloudflare config.
+ * Isolated names/bindings only. Do NOT use for production.
+ *
+ * Cron trigger omitted intentionally for PoC: EmDash docs note cron runs scheduled
+ * publishing/plugin tasks/backups/maintenance, but no production deployment or
+ * scheduled-publishing validation is part of Stage 1. Reintroduce with a justified
+ * schedule only when Stage 2 validates it on isolated staging.
+ */
 export default defineConfig({
   worker: {
     name: 'astro-batavia-emdash-poc',
     compatibilityDate: '2026-02-24',
     compatibilityFlags: ['nodejs_compat'],
     entrypoint: './src/worker.ts',
-    triggers: [
-      triggers.scheduled({
-        schedule: '* * * * *',
-      }),
-    ],
     env: {
       DB: bindings.d1({
         name: 'astro-batavia-emdash-poc',
