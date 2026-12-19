@@ -11,11 +11,11 @@ Stage 1 was started only after confirming PR #129 was merged into `dev`. This Po
 - PR #129 merged into `dev` (verified via GitHub API: merged `2026-12-19T16:31:11Z`, base `dev`).
 - Stage 1 branch created from latest `origin/dev` (`4a5dd36790ffeabb5e9621b35132f14a8f12f881`).
 - Packages installed successfully: `emdash@1.8.0`, `@emdash-cms/cloudflare@1.8.0`, `@astrojs/cloudflare@15.0.0`, `@astrojs/react@7.1.10`, `react@18.3.1`, `react-dom@18.3.1`, `cf@1.2.0` (dev).
-- Added isolated PoC wiring files: `astro.poc.config.mjs`, `cloudflare.config.ts`, `src/worker.ts`, `src/poc/live.config.ts` (moved out of default location to protect static build), `src/poc/emdash-poc-integration.mjs`, `src/poc/pages/*`.
+- Added isolated PoC wiring files: `astro.poc.config.mjs`, `cloudflare.poc.config.ts`, `src/worker.ts`, `src/poc/live.config.ts` (moved out of default location to protect static build), `src/poc/emdash-poc-integration.mjs`, `src/poc/pages/*`.
 - `astro build --config astro.poc.config.mjs` failed before app build due local runtime blocker: workerd/miniflare cannot run on macOS 12.6.0 (requires macOS 13.5+).
 - Existing static app default build passes on Node 24 with PoC deps/config present (`pnpm run build:only` exit 0).
 - CI fix: Cloudflare Pages failure root cause was stale tracked `package-lock.json` (not updated after adding deps) while `package.json` changed; lockfile synced.
-- Cron trigger removed from PoC `cloudflare.config.ts` (not required for Stage 1; see section 9).
+- Cron trigger removed from PoC `cloudflare.poc.config.ts` (not required for Stage 1; see section 9).
 - No production Cloudflare resources created/modified. No secrets committed. No existing content/routes/services removed.
 
 ## 2. Architecture implemented (PoC wiring only)
@@ -25,7 +25,7 @@ Isolated PoC config (not default):
 ```text
 astro.poc.config.mjs (output: server, adapter: cloudflare, react + emdash integration, PoC route injection)
   -> src/worker.ts (exports EmDashWorker/EmDashRoom/EmDashRoomSite/PluginBridge)
-  -> cloudflare.config.ts (D1/R2/DO bindings, nodejs_compat, cron trigger; names are PoC-local)
+  -> cloudflare.poc.config.ts (D1/R2/DO bindings, nodejs_compat, cron trigger; names are PoC-local)
   -> src/poc/live.config.ts (emdashLoader live collection) [must be copied to src/live.config.ts for PoC run]
   -> src/poc/pages/* injected as /poc and /poc/page/[slug] (server routes)
 ```
@@ -100,18 +100,18 @@ Do not commit real values.
 
 ## 7. D1 setup and migration instructions (intended)
 
-- Use isolated D1 binding `DB` (`astro-batavia-emdash-poc`) in `cloudflare.config.ts`.
+- Use isolated D1 binding `DB` (`astro-batavia-emdash-poc`) in `cloudflare.poc.config.ts`.
 - For local dev, use Astro/wrangler local D1 state (miniflare). Not executed here.
 - For deployed isolated PoC, run `pnpm build --config astro.poc.config.mjs` then `pnpm exec cf deploy --prebuilt` after auth; EmDash auto-applies migrations on first request (default mode) unless large migration requires CLI.
 
 ## 8. R2 setup instructions (intended)
 
-- Use isolated R2 binding `MEDIA` (`astro-batavia-emdash-poc-media`) in `cloudflare.config.ts`.
+- Use isolated R2 binding `MEDIA` (`astro-batavia-emdash-poc-media`) in `cloudflare.poc.config.ts`.
 - Validate upload/list/render via EmDash admin + media route. Not executed here.
 
 ## 9. Worker configuration
 
-- `cloudflare.config.ts`: PoC-only worker name `astro-batavia-emdash-poc`, `nodejs_compat`, D1/R2/DO bindings, `EmDashRoom` sqlite export. **No cron trigger**.
+- `cloudflare.poc.config.ts`: PoC-only worker name `astro-batavia-emdash-poc`, `nodejs_compat`, D1/R2/DO bindings, `EmDashRoom` sqlite export. **No cron trigger**.
 - `src/worker.ts`: exports `EmDashWorker` default + `EmDashRoom`/`EmDashRoomSite`/`PluginBridge`.
 - `astro.poc.config.mjs`: `output:'server'`, `@astrojs/cloudflare()` adapter, React + EmDash integrations, D1/R2 adapters.
 
@@ -202,7 +202,7 @@ Recommended next step:
 
 - Observed: GitHub check-run `Cloudflare Pages` for commit `24e9e07` concluded `failure` (details URL points to Cloudflare dashboard; log not publicly retrievable via API).
 - Root cause (from PR diff): this PR added EmDash deps to `package.json` and added `pnpm-lock.yaml`, but did **not** update tracked `package-lock.json`. Repo already tracked `package-lock.json`; npm-based CI/Pages install can fail on package.json/lock mismatch.
-- Correction: synced `package-lock.json` using Node 24 (`npm install --package-lock-only --ignore-scripts`). No production build config, deployment architecture, or existing build checks weakened.
+- Corrections: synced tracked `package-lock.json` using Node 24 (`npm install --package-lock-only --ignore-scripts`); removed `pnpm-lock.yaml` (repo uses npm lockfile) to avoid package-manager detection conflict; renamed `cloudflare.config.ts` to `cloudflare.poc.config.ts` to avoid Cloudflare Pages/Workers config auto-detection in static deployment. No production build config, deployment architecture, or existing build checks weakened.
 
 ## Unresolved decisions
 
