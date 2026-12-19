@@ -17,8 +17,6 @@ async function main() {
   const htmlFiles = await glob('**/*.html', { cwd: DIST_DIR, absolute: true });
 
   for (const filePath of htmlFiles) {
-    if (filePath.includes('/admin/')) continue; // Skip Decap CMS
-
     let htmlContent = await fs.readFile(filePath, 'utf-8');
 
     const dom = new JSDOM(htmlContent);

@@ -12,7 +12,7 @@ Astro Batavia is a static-site generated (SSG) blog that prioritizes:
 - **Framework:** Astro 6.2.2
 - **Language:** TypeScript
 - **Styling:** Tailwind CSS v4
-- **Content:** MDX (Markdown with JSX), Decap CMS
+- **Content:** MDX (Markdown with JSX)
 - **Validation:** Zod (Schema validation)
 - **Testing:** Vitest
 - **Analytics/SEO:** Google Tag Manager (via Partytown), Sentry, Sitemap generation

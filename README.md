@@ -54,7 +54,6 @@
 
 ### 📝 **Content Management**
 
-- **Decap CMS**: Git-based headless CMS for easy content editing
 - **MDX Support**: Rich markdown with inherited global configurations
 - **Advanced Processing**: Powered by the new unified markdown processor API
 - **Reading Time**: Automatic calculation for better UX
