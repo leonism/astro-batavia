@@ -2,14 +2,53 @@
 
 Measurable gates per phase. No phase starts before prior gate passes.
 
-## Stage 0 — Audit/docs (this)
+## Stage 0 — Audit/docs (this Stage 0 audit revision; PR #129)
 
-- [ ] `origin/dev` used as base; HEAD SHA recorded.
-- [ ] Docs exist: `EMDASH_MIGRATION.md`, `EMDASH_ARCHITECTURE.md`, `EMDASH_CONTENT_MODEL.md`, `EMDASH_MIGRATION_MAPPING.md`, `EMDASH_ACCEPTANCE_CRITERIA.md`; `docs/README.md` updated.
-- [ ] Inventory counts match repo: blog 22/22/22, authors 23, 7 page families x3 locales.
-- [ ] All public routes/endpoints/scripts/integration surfaces listed with evidence.
-- [ ] No app code/content/deps/config changed (`git diff --name-only` shows docs only).
-- [ ] `git diff --check` clean.
+Baseline note: original audit baseline/starting point remains `origin/dev` `e699eda1a24f2138dca3523e4c4c21bc94dc30b9` (recorded). Current PR base for PR #129 is `dev` (same target branch).
+
+- [x] `origin/dev` used as base; HEAD SHA recorded.
+      Evidence: `git fetch origin --prune`; `git rev-parse origin/dev` = `e699eda1a24f2138dca3523e4c4c21bc94dc30b9` ("update:remove all things decap cms related"); branch `codex/emdash-stage-0-architecture-audit` created from `origin/dev`.
+- [x] Docs exist/updated: `EMDASH_MIGRATION.md`, `EMDASH_ARCHITECTURE.md`, `EMDASH_CONTENT_MODEL.md`, `EMDASH_MIGRATION_MAPPING.md`, `EMDASH_ACCEPTANCE_CRITERIA.md`; `docs/README.md` updated.
+      Evidence: `ls docs/EMDASH_*.md docs/README.md`.
+- [x] Inventory counts match repo: blog 22/22/22, authors 23, 7 page families x3 locales.
+      Evidence: `find src/content/blog/en -maxdepth 1 -type f | wc -l`=22 (same es/ja); `find src/content/authors -maxdepth 1 -type f | wc -l`=23; `find src/pages -type f` route inventory (21 locale static page files + `[lang]` pages/endpoints) mapped in `EMDASH_MIGRATION_MAPPING.md`.
+- [x] All public routes/endpoints/scripts/integration surfaces listed with evidence.
+      Evidence: complete route inventory in `EMDASH_MIGRATION_MAPPING.md` from `find src/pages -type f | sort`; integration surfaces listed in `EMDASH_MIGRATION.md`/`EMDASH_ARCHITECTURE.md` (`rg` refs = 80 for content-collection APIs).
+- [x] MDX inventory completed for all 66 blog files (no sample-only scan).
+      Evidence: full Python scan over `src/content/blog/*/*.{md,mdx}` recorded in `EMDASH_MIGRATION_MAPPING.md` (imports/JSX/HTML/curly/code fences/tables/images). Result: 63 mdx + 3 md; no imports/JSX/raw HTML/tables/body images; fenced code in 6 locale files (2 slugs).
+- [x] Translation mapping audited for all 66 posts (22 slugs).
+      Evidence: frontmatter comparison (`pubDate/draft/author/title`) across locales; 22/22/22 same-slug groups, no missing locale, no date/status/author diffs detected; all marked "candidate, verify content equivalence".
+- [x] No app code/content/deps/config changed (docs-only).
+      Evidence: `git diff --name-only origin/dev...HEAD` => only docs files.
+- [x] `git diff --check` clean.
+      Evidence: `git diff --check` exit 0.
+
+## Commands/results (Stage 0)
+
+| Command                                                      | Result                                                                                                                        |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `git fetch origin --prune`                                   | pass                                                                                                                          |
+| `git rev-parse origin/dev`                                   | `e699eda1a24f2138dca3523e4c4c21bc94dc30b9`                                                                                    |
+| `git status --short` / branch check                          | clean before edits; branch `codex/emdash-stage-0-architecture-audit`                                                          |
+| `find src/content/blog/{en,es,ja} -maxdepth 1 -type f        | wc -l`                                                                                                                        | 22/22/22                                           |
+| `find src/content/authors -maxdepth 1 -type f                | wc -l`                                                                                                                        | 23                                                 |
+| `find src/pages -type f                                      | sort`                                                                                                                         | 33 files (includes `.DS_Store` non-route artifact) |
+| Python full MDX/body scan (all 66)                           | pass; inventory in mapping doc                                                                                                |
+| Python frontmatter translation audit (all 66)                | pass; 22 complete groups, 0 diffs                                                                                             |
+| `npm view emdash version` / peers                            | `1.8.0`; peers `astro>=6.0.0-beta.0`, `react>=18`, `react-dom>=18`, `@astrojs/react>=5.0.0-beta.0`                            |
+| `npm view @emdash-cms/cloudflare version`                    | `1.8.0`                                                                                                                       |
+| `npm view @astrojs/cloudflare version` / peers               | `15.0.0`; peer `astro:^7.5.0`                                                                                                 |
+| `npm view @astrojs/react version`                            | `7.1.10`                                                                                                                      |
+| `pnpm exec prettier --check docs/EMDASH_*.md docs/README.md` | pass (after scoped format)                                                                                                    |
+| `pnpm run format:check`                                      | **fails (pre-existing repo-wide)**: 109 files need formatting + Prettier warnings for `.astro` config; not changed by this PR |
+| `git diff --check`                                           | pass                                                                                                                          |
+
+## Known failures / external blockers
+
+- Repo-wide Prettier check fails on pre-existing files; scoped docs formatting passes.
+- EmDash redirects runtime API/docs page not fully verifiable via public guide URL (`/guides/redirects/` fetch unavailable); evidence used from release notes/search.
+- Production Cloudflare/DNS owner unverified from repo.
+- No packages installed; compatibility is doc/registry-verified only (Stage 1 must run actual install/build).
 
 ## Stage 1 — PoC
 
@@ -71,5 +110,5 @@ Measurable gates per phase. No phase starts before prior gate passes.
 ## Quality checks (Stage 0)
 
 - `git diff --check` — pass.
-- `pnpm run format:check` / lint — run if available; record result (pre-existing failures documented).
+- `pnpm run format:check` / lint — repo-wide Prettier check fails on pre-existing files (109) + config warnings; scoped docs check passes.
 - No deps/lockfile/source/content changes.

@@ -83,6 +83,15 @@ EmDash (authoring/publish state/PT/blocks/media refs) -> D1/R2 -> Astro server r
 - Preserve endpoints: `/feed.rss`, `/sitemap-index.xml`, `/sitemap-0.xml` (expand to full), `/api/search-index`, `/[lang]/blog/[slug].md|.txt`, author md/txt, locale routes.
 - Content-repository abstraction: replace direct `getCollection/getEntry` usage behind a service interface to minimize route churn.
 
+## Compatibility (verified, no install)
+
+- Astro repo: `7.5.2` (`package.json`). Node: `>=24` (`package.json`, `.nvmrc` 24).
+- EmDash: `emdash@1.8.0` (npm). Peer deps: `astro>=6.0.0-beta.0`, `react>=18`, `react-dom>=18`, `@astrojs/react>=5.0.0-beta.0`.
+- Cloudflare integration: `@emdash-cms/cloudflare@1.8.0`, `@astrojs/cloudflare@15.0.0` (peer `astro:^7.5.0`), `@astrojs/react@7.1.10`, `cf@^1.1.0` (v15 path).
+- Required config/files (Stage 1): `astro.config.mjs` (output server + cloudflare adapter + react + emdash), `src/live.config.ts` (`defineLiveCollection`/`emdashLoader`), `src/worker.ts` exports (`EmDashWorker`/`EmDashRoom`/`EmDashRoomSite`/`PluginBridge`), `cloudflare.config.ts` (v15) or `wrangler.jsonc` (v14), D1/R2 bindings, `EMDASH_ENCRYPTION_KEY`.
+- CF runtime features (per docs): `nodejs_compat`, D1, R2, Cron Triggers, Durable Object `EmDashRoom` for co-editing; optional Worker Loader for sandboxed plugins.
+- Unresolved: Astro 7.5.2 vs `@astrojs/cloudflare@15` narrow peer (`^7.5.0`) runtime validation; v14/v15 config-path choice; Worker runtime behavior for search/markdown endpoints; redirects/settings runtime APIs not fully verified from docs.
+
 ## Static-to-server rendering compatibility analysis
 
 | Current assumption                                                                               | Impact under Workers SSR                 | Proposed solution                                                                                                                                                |
