@@ -2,7 +2,9 @@
 
 Measurable gates per phase. No phase starts before prior gate passes.
 
-## Stage 0 — Audit/docs (this PR #128)
+## Stage 0 — Audit/docs (this Stage 0 audit revision; PR #129)
+
+Baseline note: original audit baseline/starting point remains `origin/dev` `e699eda1a24f2138dca3523e4c4c21bc94dc30b9` (recorded). Current PR base for PR #129 is `dev` (same target branch).
 
 - [x] `origin/dev` used as base; HEAD SHA recorded.
       Evidence: `git fetch origin --prune`; `git rev-parse origin/dev` = `e699eda1a24f2138dca3523e4c4c21bc94dc30b9` ("update:remove all things decap cms related"); branch `codex/emdash-stage-0-architecture-audit` created from `origin/dev`.
