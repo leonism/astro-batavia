@@ -1,7 +1,7 @@
 import EnhancedSearchEngine, {
   type SearchResult,
   type SearchFilters,
-} from './EnhancedSearchEngine';
+} from '@/features/search/EnhancedSearchEngine';
 
 /**
  * Interface representing category information for search suggestions.

@@ -1,9 +1,9 @@
 ---
 import type { CollectionEntry } from 'astro:content';
-import { DateService } from '../../services/DateService';
-import { getLocalizedPath, slugifyTag } from '../../i18n/utils';
-import { BlogService } from '../../services/BlogService';
-import Avatar from '../ui/Avatar.astro';
+import { DateService } from '@/services/DateService';
+import { getLocalizedPath, slugifyTag } from '@/i18n/utils';
+import { BlogService } from '@/services/BlogService';
+import Avatar from '@/components/ui/Avatar.astro';
 
 interface Props {
   post: CollectionEntry<'blog'>;

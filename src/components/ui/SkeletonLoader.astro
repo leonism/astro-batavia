@@ -1,9 +1,11 @@
 ---
-import Skeleton from './Skeleton.astro';
-import HeaderSkeleton from './skeletons/HeaderSkeleton.astro';
-import HeroSkeleton from './skeletons/HeroSkeleton.astro';
-import FeaturedStoriesSkeleton from './skeletons/FeaturedStoriesSkeleton.astro';
-import NewsletterSkeleton from './skeletons/NewsletterSkeleton.astro';
+import HeaderSkeleton from '@/components/ui/skeletons/HeaderSkeleton.astro';
+import HeroSkeleton from '@/components/ui/skeletons/HeroSkeleton.astro';
+import FeaturedStoriesSkeleton from '@/components/ui/skeletons/FeaturedStoriesSkeleton.astro';
+import NewsletterSkeleton from '@/components/ui/skeletons/NewsletterSkeleton.astro';
+import PostSkeleton from '@/components/ui/skeletons/PostSkeleton.astro';
+import PageSkeleton from '@/components/ui/skeletons/PageSkeleton.astro';
+import ListSkeleton from '@/components/ui/skeletons/ListSkeleton.astro';
 ---
 
 <div
@@ -13,62 +15,93 @@ import NewsletterSkeleton from './skeletons/NewsletterSkeleton.astro';
   aria-hidden="true"
 >
   <div class="mx-auto max-w-7xl px-4 py-12 pt-24 sm:px-6 lg:px-8">
-    
     <HeaderSkeleton />
 
-    <div class="mt-24">
-        <HeroSkeleton />
-    </div>
-
-    <div class="mt-24">
+    <div data-skeleton-variant="home" class="skeleton-variant mt-24 hidden">
+      <HeroSkeleton />
+      <div class="mt-24">
         <FeaturedStoriesSkeleton />
-        <div class="mt-8 grid grid-cols-1 md:grid-cols-2 gap-8">
-            <FeaturedStoriesSkeleton />
+        <div class="mt-8 grid grid-cols-1 gap-8 md:grid-cols-2">
+          <FeaturedStoriesSkeleton />
         </div>
+      </div>
+      <div class="mt-24 border-t border-gray-100 pt-16 dark:border-slate-800">
+        <NewsletterSkeleton />
+      </div>
     </div>
 
-    <div class="mt-24 border-t border-gray-100 dark:border-slate-800 pt-16">
-        <NewsletterSkeleton />
+    <div data-skeleton-variant="list" class="skeleton-variant mt-24 hidden">
+      <ListSkeleton />
+    </div>
+
+    <div data-skeleton-variant="post" class="skeleton-variant mt-24 hidden">
+      <PostSkeleton />
+    </div>
+
+    <div data-skeleton-variant="page" class="skeleton-variant mt-24 hidden">
+      <PageSkeleton />
     </div>
   </div>
 </div>
 
 <script>
-  // Use a self-executing function to avoid global scope pollution
   (() => {
     let skeletonTimeout: ReturnType<typeof setTimeout>;
 
-    function showSkeleton() {
-      const skeleton = document.getElementById('page-transition-skeleton');
-      if (skeleton) {
-        clearTimeout(skeletonTimeout);
-        skeleton.classList.remove('hidden');
-        // Force reflow
-        void skeleton.offsetWidth;
-        skeleton.classList.remove('opacity-0');
-      }
-    }
+    const getVariant = (pathname: string) => {
+      const path = pathname.replace(/\/+$/, '') || '/';
+      if (path === '/' || /^\/[a-z]{2}$/i.test(path)) return 'home';
 
-    function hideSkeleton() {
-      const skeleton = document.getElementById('page-transition-skeleton');
-      if (skeleton) {
-        skeleton.classList.add('opacity-0');
-        skeletonTimeout = setTimeout(() => {
-          skeleton.classList.add('hidden');
-        }, 300);
+      const blogMatch = path.match(/^\/[a-z]{2}\/blog(?:\/(.+))?$/i);
+      if (blogMatch) {
+        const slug = blogMatch[1];
+        if (!slug) return 'list';
+        if (/^\d+$/.test(slug)) return 'list';
+        return 'post';
       }
-    }
 
-    // Astro View Transition Events
-    document.addEventListener('astro:before-preparation', showSkeleton);
-    document.addEventListener('astro:after-swap', () => {
-      // Ensure skeleton is visible immediately after swap if it was showing
+      if (/^\/[a-z]{2}\/search$/i.test(path)) return 'list';
+      return 'page';
+    };
+
+    const showVariant = (pathname: string) => {
+      const variant = getVariant(pathname);
+      document.querySelectorAll<HTMLElement>('#page-transition-skeleton .skeleton-variant').forEach((el) => {
+        el.classList.toggle('hidden', el.dataset.skeletonVariant !== variant);
+      });
+    };
+
+    const showSkeleton = (pathname: string) => {
       const skeleton = document.getElementById('page-transition-skeleton');
-      if (skeleton) {
-        skeleton.classList.remove('hidden');
-        skeleton.classList.remove('opacity-0');
-      }
+      if (!skeleton) return;
+      clearTimeout(skeletonTimeout);
+      showVariant(pathname);
+      skeleton.classList.remove('hidden');
+      void skeleton.offsetWidth;
+      skeleton.classList.remove('opacity-0');
+    };
+
+    const hideSkeleton = () => {
+      const skeleton = document.getElementById('page-transition-skeleton');
+      if (!skeleton) return;
+      skeleton.classList.add('opacity-0');
+      skeletonTimeout = setTimeout(() => {
+        skeleton.classList.add('hidden');
+      }, 300);
+    };
+
+    document.addEventListener('astro:before-preparation', (event) => {
+      const to = (event as Event & { to?: URL }).to;
+      showSkeleton(to?.pathname || window.location.pathname);
     });
+
+    document.addEventListener('astro:after-swap', () => {
+      const skeleton = document.getElementById('page-transition-skeleton');
+      if (!skeleton) return;
+      skeleton.classList.remove('hidden');
+      skeleton.classList.remove('opacity-0');
+    });
+
     document.addEventListener('astro:page-load', hideSkeleton);
   })();
 </script>

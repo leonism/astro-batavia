@@ -1,6 +1,6 @@
 import type { APIContext } from 'astro';
 import rss from '@astrojs/rss';
-import { SITE_TITLE, SITE_DESCRIPTION } from '../consts';
+import { SITE_TITLE, SITE_DESCRIPTION } from '@/consts';
 import { getPostUrl } from '@/i18n/utils';
 import { BlogService } from '@/services/BlogService';
 

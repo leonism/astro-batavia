@@ -1,0 +1,17 @@
+---
+import Skeleton from '@/components/ui/Skeleton.astro';
+import FeaturedStoriesSkeleton from '@/components/ui/skeletons/FeaturedStoriesSkeleton.astro';
+---
+
+<div class="space-y-10">
+  <div class="space-y-4">
+    <Skeleton className="h-12 w-64 max-w-full" />
+    <Skeleton className="h-5 w-96 max-w-full" />
+  </div>
+  <div class="grid grid-cols-1 gap-8 md:grid-cols-2">
+    <FeaturedStoriesSkeleton />
+    <FeaturedStoriesSkeleton />
+    <FeaturedStoriesSkeleton />
+    <FeaturedStoriesSkeleton />
+  </div>
+</div>

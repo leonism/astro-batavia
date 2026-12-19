@@ -3,8 +3,8 @@
  * Features: Debouncing, accessibility, instant search, progressive enhancement
  */
 
-import EnhancedSearchEngine, { SearchResult, SearchSuggestion } from './EnhancedSearchEngine';
-import { SEARCH_MAX_SUGGESTIONS } from '../../consts';
+import EnhancedSearchEngine, { SearchResult, SearchSuggestion } from '@/features/search/EnhancedSearchEngine';
+import { SEARCH_MAX_SUGGESTIONS } from '@/consts';
 
 declare const gtag: (...args: any[]) => void;
 

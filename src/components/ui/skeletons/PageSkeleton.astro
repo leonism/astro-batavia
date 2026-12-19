@@ -1,0 +1,15 @@
+---
+import Skeleton from '@/components/ui/Skeleton.astro';
+---
+
+<div class="space-y-8">
+  <div class="space-y-4">
+    <Skeleton className="h-12 w-2/3 max-w-2xl" />
+    <Skeleton className="h-5 w-full max-w-3xl" />
+    <Skeleton className="h-5 w-4/5 max-w-3xl" />
+  </div>
+  <div class="space-y-4 pt-4">
+    <Skeleton variant="text" count={5} />
+    <Skeleton className="h-4 w-3/4" />
+  </div>
+</div>

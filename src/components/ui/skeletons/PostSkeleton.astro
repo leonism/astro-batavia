@@ -1,0 +1,28 @@
+---
+import Skeleton from '@/components/ui/Skeleton.astro';
+---
+
+<article class="space-y-8">
+  <div class="space-y-4">
+    <Skeleton className="h-6 w-32 rounded-full" />
+    <Skeleton className="h-12 w-3/4 max-w-3xl" />
+    <Skeleton className="h-12 w-1/2 max-w-2xl" />
+    <div class="flex items-center gap-4 pt-2">
+      <Skeleton variant="circle" className="h-10 w-10" />
+      <div class="space-y-2">
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-4 w-24" />
+      </div>
+    </div>
+  </div>
+
+  <Skeleton className="aspect-video w-full rounded-2xl" />
+
+  <div class="mx-auto max-w-3xl space-y-4 pt-4">
+    <Skeleton variant="text" count={4} />
+    <Skeleton className="h-4 w-2/3" />
+    <div class="pt-2"></div>
+    <Skeleton variant="text" count={3} />
+    <Skeleton className="h-4 w-4/5" />
+  </div>
+</article>

@@ -1,5 +1,5 @@
-import { EnhancedSearchClient } from './EnhancedSearchClient';
-import { SORT_OPTIONS, DEFAULT_SORT, DOM_IDS, SEARCH_CONFIG } from './searchConstants';
+import { EnhancedSearchClient } from '@/features/search/EnhancedSearchClient';
+import { SORT_OPTIONS, DEFAULT_SORT, DOM_IDS, SEARCH_CONFIG } from '@/features/search/searchConstants';
 
 /**
  * Interface representing the state of active search filters.

@@ -3,7 +3,7 @@
  * Defines TypeScript types for handling languages and translations.
  */
 
-import type { ui, languages } from './ui';
+import type { ui, languages } from '@/i18n/ui';
 
 /**
  * Supported Language Keys.

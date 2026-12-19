@@ -3,7 +3,7 @@
  * Defines the translation strings for the user interface across supported languages.
  */
 
-import { SITE_TITLE, DEFAULT_LOCALE } from '../consts';
+import { SITE_TITLE, DEFAULT_LOCALE } from '@/consts';
 
 /**
  * Supported Languages.
