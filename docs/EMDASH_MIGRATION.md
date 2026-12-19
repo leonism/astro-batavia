@@ -38,6 +38,31 @@ Target architecture: **EmDash owns editorial content/publishing. Astro owns pres
 - Search: static/client feature under `src/features/search/*` + `/api/search-index` JSON.
 - SEO: `SEOService`/`SchemaService`, canonical/hreflang/OG/Twitter/JSON-LD/robots in layouts/components.
 
+## Technical compatibility (verified, Stage 0 - no install)
+
+Evidence sources: official EmDash docs (`/existing-project/`, `/deployment/cloudflare/`), Astro EmDash CMS guide, npm registry (`npm view`), local `package.json`.
+
+| Component                | Current / required   | Proposed (verified)                                                                                                               | Evidence                                                                                                                                      |
+| ------------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Astro (repo)             | `astro@^7.5.2`       | keep 7.5.x for Stage 1 PoC (>=7.5.0)                                                                                              | local `package.json`; `@astrojs/cloudflare@15.0.0` peer `astro:^7.5.0`                                                                        |
+| Node                     | `>=24` (`.nvmrc` 24) | Node 24.x                                                                                                                         | local; EmDash docs: Node 22.16+; if Astro 7.4+ use Node 22.23.4+                                                                              |
+| EmDash                   | n/a                  | `emdash@1.8.0`                                                                                                                    | npm registry; peer deps: `astro>=6.0.0-beta.0`, `react>=18`, `react-dom>=18`, `@astrojs/react>=5.0.0-beta.0`                                  |
+| EmDash Cloudflare pkg    | n/a                  | `@emdash-cms/cloudflare@1.8.0`                                                                                                    | npm registry (Cloudflare D1/R2 adapters + worker helpers per docs)                                                                            |
+| Astro Cloudflare adapter | n/a                  | `@astrojs/cloudflare@15.0.0` (v15 path)                                                                                           | npm registry; peers `astro:^7.5.0`; EmDash CF docs show v15 `cloudflare.config.ts` + `cf deploy --prebuilt` and v14 `wrangler.jsonc` fallback |
+| React integration        | n/a                  | `@astrojs/react@7.1.10` + `react@^18`/`react-dom@^18`                                                                             | npm registry; EmDash requires React for admin UI                                                                                              |
+| Cloudflare CLI           | n/a                  | `cf@^1.1.0` (v15 path)                                                                                                            | EmDash CF docs prerequisite for `@astrojs/cloudflare` 15                                                                                      |
+| CF runtime features      | n/a                  | `nodejs_compat`, D1 binding, R2 binding, Cron Trigger, `EmDashRoom` DO (co-editing), optional Worker Loader for sandboxed plugins | EmDash CF docs                                                                                                                                |
+
+Required config/files (per docs, Stage 1): `astro.config.mjs` (server output + cloudflare adapter + react + emdash integration), `src/live.config.ts` (`defineLiveCollection` + `emdashLoader()`), `src/worker.ts` (export EmDashWorker/EmDashRoom/EmDashRoomSite/PluginBridge), `cloudflare.config.ts` (v15) or `wrangler.jsonc` (v14), D1/R2 bindings, `.env` `EMDASH_ENCRYPTION_KEY`.
+
+Known limitations / unresolved:
+
+- `@astrojs/cloudflare@15.0.0` peer requires `astro ^7.5.0` (narrow) while EmDash allows broader Astro; Stage 1 must confirm no runtime mismatch with Astro 7.5.2.
+- Adapter v15 config path (`cloudflare.config.ts` + `cf`) differs from v14 (`wrangler.jsonc` + `wrangler`); choose one by installed adapter version (target v15).
+- Node 24 is above EmDash minimum but must be validated in Workers/CI build image.
+- D1/R2 behavior (limits, consistency, media public access) and auth/session in Worker runtime need Stage 1/2 validation.
+- Co-editing DO, sandboxed plugins/Worker Loader are optional; do not enable without requirement.
+
 ## Target architecture (proposed)
 
 - Astro **server output** + official `@astrojs/cloudflare` adapter (version chosen to match EmDash docs; do not mix v14 wrangler-style with v15 cloudflare.config style).
