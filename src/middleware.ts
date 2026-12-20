@@ -1,6 +1,20 @@
 import { defineMiddleware } from 'astro:middleware';
 import TurndownService from 'turndown';
-import { JSDOM } from 'jsdom';
+
+/**
+ * jsdom pulls in tr46, which does a CommonJS `require("punycode/")`. That
+ * cannot be resolved in the Cloudflare Worker runtime, so a static import
+ * breaks every request. Load it on demand and fall back to HTML when the
+ * runtime cannot provide it.
+ */
+async function loadJsdom(): Promise<typeof import('jsdom') | null> {
+  try {
+    return await import('jsdom');
+  } catch (error) {
+    console.warn('[middleware] jsdom unavailable, serving HTML instead of markdown:', error);
+    return null;
+  }
+}
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname } = context.url;
@@ -23,12 +37,15 @@ export const onRequest = defineMiddleware(async (context, next) => {
         // Clone the response so we can read the text without consuming the original body
         const html = await response.clone().text();
 
+        const jsdom = await loadJsdom();
+        if (!jsdom) return response;
+
         const turndownService = new TurndownService({
           headingStyle: 'atx',
           codeBlockStyle: 'fenced',
         });
 
-        const dom = new JSDOM(html);
+        const dom = new jsdom.JSDOM(html);
         const document = dom.window.document;
 
         // Extract content for markdown
@@ -61,7 +78,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
           headers: {
             'Content-Type': 'text/markdown; charset=utf-8',
             'Cache-Control': response.headers.get('Cache-Control') || 'public, max-age=3600',
-            'Vary': 'Accept', // Tell caches that the response depends on the Accept header
+            Vary: 'Accept', // Tell caches that the response depends on the Accept header
           },
         });
       }
@@ -72,4 +89,3 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   return next();
 });
-

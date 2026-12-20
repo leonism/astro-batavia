@@ -2,6 +2,7 @@ export default function emdashPocRoutes() {
   return {
     name: 'emdash-poc-routes',
     hooks: {
+      /** @param {{injectRoute: (route: {pattern: string, entrypoint: string, prerender?: boolean}) => void}} params */
       'astro:config:setup'({ injectRoute }) {
         injectRoute({
           pattern: '/poc',

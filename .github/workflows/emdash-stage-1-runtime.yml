@@ -6,18 +6,13 @@ name: EmDash Stage 1 Runtime
 #
 # `workflow_dispatch` is the manual entry point, but GitHub only registers a
 # dispatchable workflow once it exists on the default branch, and Stage 1 must
-# not touch `main`. The scoped `push` trigger is the branch-local stand-in: it
-# only fires for this workflow file and the smoke script on this branch.
+# not touch `main`. The `push` trigger is the branch-local stand-in: it is
+# scoped to this one throwaway branch, so no other branch can start this job.
 on:
   workflow_dispatch:
   push:
     branches:
       - codex/emdash-stage-1-poc
-    paths:
-      - .github/workflows/emdash-stage-1-runtime.yml
-      - scripts/emdash-poc-runtime-smoke.mjs
-      - astro.poc.config.mjs
-      - cloudflare.poc.config.ts
 
 concurrency:
   group: emdash-stage-1-runtime-${{ github.ref }}

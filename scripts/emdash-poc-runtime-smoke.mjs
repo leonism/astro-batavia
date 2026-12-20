@@ -14,6 +14,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const BASE = (process.env.POC_BASE_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const EVIDENCE_PATH = process.env.POC_EVIDENCE_PATH || 'emdash-runtime-evidence.json';
+
+/**
+ * @typedef {{status: number, contentType: string, location: string, text: string, json: any}} HttpResult
+ * @typedef {{base: string, startedAt: string, node: string, checks: Record<string, unknown>, failures: {name: string, detail: unknown}[], finishedAt?: string, ok?: boolean}} Evidence
+ */
+
+/** @type {Evidence} */
 const evidence = {
   base: BASE,
   startedAt: new Date().toISOString(),
@@ -22,6 +29,7 @@ const evidence = {
   failures: [],
 };
 
+/** @param {string} name @param {unknown} value */
 function record(name, value) {
   evidence.checks[name] = value;
   console.log(`::group::evidence ${name}`);
@@ -29,14 +37,27 @@ function record(name, value) {
   console.log('::endgroup::');
 }
 
+/** @param {string} name @param {unknown} detail */
 function fail(name, detail) {
   evidence.failures.push({ name, detail });
   console.error(`[FAIL] ${name}: ${JSON.stringify(detail).slice(0, 2000)}`);
 }
 
+/** @param {any} json @returns {any[]} */
+const itemsOf = (json) => {
+  const items = json?.data?.items;
+  return Array.isArray(items) ? items : [];
+};
+
+/**
+ * @param {string} path
+ * @param {RequestInit & {timeout?: number}} [init]
+ * @returns {Promise<HttpResult>}
+ */
 async function request(path, { timeout = 120000, ...options } = {}) {
   const res = await fetch(BASE + path, { ...options, signal: AbortSignal.timeout(timeout) });
   const text = await res.text();
+  /** @type {any} */
   let json = null;
   try {
     json = JSON.parse(text);
@@ -50,8 +71,10 @@ async function request(path, { timeout = 120000, ...options } = {}) {
   };
 }
 
+/** @param {string} token */
 const auth = (token) => ({ Authorization: `Bearer ${token}` });
 
+/** @param {string} path @param {{timeout?: number}} [init] */
 async function requestBinary(path, { timeout = 120000 } = {}) {
   const res = await fetch(BASE + path, { signal: AbortSignal.timeout(timeout) });
   const bytes = Buffer.from(await res.arrayBuffer());
@@ -68,7 +91,15 @@ async function checkDurableObject() {
   const token = 'A'.repeat(43); // valid room-token shape, not a real claim
   const url = BASE.replace(/^http/, 'ws') + `/_emdash/api/content/posts/probe/room?token=${token}`;
   return await new Promise((resolve) => {
-    const out = { url: url.replace(token, '<token>'), opened: false, closeCode: null, closeReason: '', error: null };
+    /** @type {{url: string, opened: boolean, closeCode: number | null, closeReason: string, error: string | null}} */
+    const out = {
+      url: url.replace(token, '<token>'),
+      opened: false,
+      closeCode: null,
+      closeReason: '',
+      error: null,
+    };
+    /** @type {WebSocket | undefined} */
     let ws;
     const timer = setTimeout(() => {
       try {
@@ -80,7 +111,7 @@ async function checkDurableObject() {
       ws = new WebSocket(url);
     } catch (error) {
       clearTimeout(timer);
-      return resolve({ ...out, error: error?.message ?? String(error) });
+      return resolve({ ...out, error: error instanceof Error ? error.message : String(error) });
     }
     ws.addEventListener('open', () => {
       out.opened = true;
@@ -107,15 +138,24 @@ async function waitForServer() {
     }
     await sleep(5000);
   }
-  throw new Error(`dev server did not serve /_emdash/api/health in 300s; last=${JSON.stringify(last)?.slice(0, 1000)}`);
+  throw new Error(
+    `dev server did not serve /_emdash/api/health in 300s; last=${JSON.stringify(last)?.slice(0, 1000)}`,
+  );
 }
 
 async function main() {
   // 1. Worker runtime starts and answers.
   const health = await waitForServer();
   record('health', { status: health.status, body: health.json });
-  if (health.status !== 200 || health.json?.data?.product !== 'emdash' || !health.json?.data?.version) {
-    fail('worker-runtime/health', { status: health.status, body: health.json ?? health.text.slice(0, 500) });
+  if (
+    health.status !== 200 ||
+    health.json?.data?.product !== 'emdash' ||
+    !health.json?.data?.version
+  ) {
+    fail('worker-runtime/health', {
+      status: health.status,
+      body: health.json ?? health.text.slice(0, 500),
+    });
     return;
   }
 
@@ -123,13 +163,19 @@ async function main() {
   const setupBefore = await request('/_emdash/api/setup/status');
   record('setup-status-before', { status: setupBefore.status, body: setupBefore.json });
   if (setupBefore.status !== 200 || setupBefore.json?.data?.needsSetup !== true) {
-    fail('d1/database-init-or-fresh-setup-state', { status: setupBefore.status, body: setupBefore.json });
+    fail('d1/database-init-or-fresh-setup-state', {
+      status: setupBefore.status,
+      body: setupBefore.json,
+    });
   }
 
   // 3. Admin route redirects to setup while setup is incomplete.
   const adminBefore = await request('/_emdash/admin/', { redirect: 'manual' });
   record('admin-before-setup', { status: adminBefore.status, location: adminBefore.location });
-  if (![301, 302, 303, 307, 308].includes(adminBefore.status) || !adminBefore.location.includes('/_emdash/admin/setup')) {
+  if (
+    ![301, 302, 303, 307, 308].includes(adminBefore.status) ||
+    !adminBefore.location.includes('/_emdash/admin/setup')
+  ) {
     fail('admin/setup-gate', { status: adminBefore.status, location: adminBefore.location });
   }
 
@@ -145,8 +191,16 @@ async function main() {
     tokenMasked: typeof token === 'string' ? `${token.slice(0, 8)}…` : null,
     error: bypass.json?.error ?? null,
   });
-  if (bypass.status !== 200 || bypass.json?.data?.success !== true || typeof token !== 'string' || !token.startsWith('ec_pat_')) {
-    fail('cms/setup-and-admin-init', { status: bypass.status, body: bypass.json ?? bypass.text.slice(0, 500) });
+  if (
+    bypass.status !== 200 ||
+    bypass.json?.data?.success !== true ||
+    typeof token !== 'string' ||
+    !token.startsWith('ec_pat_')
+  ) {
+    fail('cms/setup-and-admin-init', {
+      status: bypass.status,
+      body: bypass.json ?? bypass.text.slice(0, 500),
+    });
     return;
   }
   const admin = auth(token);
@@ -154,13 +208,17 @@ async function main() {
   // 5. Token auth resolves to the admin user (D1 users + token tables).
   const me = await request('/_emdash/api/auth/me', { headers: admin });
   record('auth-me', { status: me.status, body: me.json });
-  if (me.status !== 200 || me.json?.data?.email !== 'dev@emdash.local' || me.json?.data?.role !== 50) {
+  if (
+    me.status !== 200 ||
+    me.json?.data?.email !== 'dev@emdash.local' ||
+    me.json?.data?.role !== 50
+  ) {
     fail('cms/auth-init', { status: me.status, body: me.json });
   }
 
   // 6. D1 schema: seed applied, both collections readable from SQLite.
   const collections = await request('/_emdash/api/schema/collections', { headers: admin });
-  const slugs = (collections.json?.data?.items ?? []).map((item) => item.slug ?? item.name);
+  const slugs = itemsOf(collections.json).map((item) => item.slug ?? item.name);
   record('schema-collections', { status: collections.status, slugs });
   if (collections.status !== 200 || !slugs.includes('posts') || !slugs.includes('pages')) {
     fail('d1/schema-and-seed', { status: collections.status, slugs, body: collections.json });
@@ -189,7 +247,9 @@ async function main() {
   const draftUnauthList = await request('/_emdash/api/content/posts?limit=100');
   const draftInUnauthList =
     draftUnauthList.status === 200 &&
-    (draftUnauthList.json?.data?.items ?? []).some((item) => item.id === postId || item.slug === 'stage-1-runtime-smoke');
+    itemsOf(draftUnauthList.json).some(
+      (item) => item.id === postId || item.slug === 'stage-1-runtime-smoke',
+    );
   const pocBeforePublish = await request('/poc');
   const draftInPocBeforePublish = pocBeforePublish.text.includes(draftTitle);
   record('draft-isolation-before-publish', {
@@ -199,7 +259,10 @@ async function main() {
     draftInPoc: draftInPocBeforePublish,
   });
   if (draftUnauthList.status === 200) {
-    fail('security/anonymous-api-content-read', { status: draftUnauthList.status, body: draftUnauthList.json });
+    fail('security/anonymous-api-content-read', {
+      status: draftUnauthList.status,
+      body: draftUnauthList.json,
+    });
   }
   if (draftInUnauthList || draftInPocBeforePublish) {
     fail('security/draft-isolation', { draftInUnauthList, draftInPocBeforePublish });
@@ -249,7 +312,7 @@ async function main() {
   const pocAfterSecondDraft = await request('/poc');
   const secondDraftInPoc = pocAfterSecondDraft.text.includes(secondDraftTitle);
   const authList = await request('/_emdash/api/content/posts?limit=100', { headers: admin });
-  const secondDraftInAuthList = (authList.json?.data?.items ?? []).some((item) => item.id === secondDraftId);
+  const secondDraftInAuthList = itemsOf(authList.json).some((item) => item.id === secondDraftId);
   record('draft-isolation-after-publish', {
     createStatus: secondDraft.status,
     secondDraftId,
@@ -295,8 +358,19 @@ async function main() {
     pageFound,
     body: pocPage.text.slice(0, 500),
   });
-  if (pageEntry.status !== 201 || !pageId || pagePublishedStatus !== 200 || pocPage.status !== 200 || !pageFound) {
-    fail('cms/public-entry-read', { createStatus: pageEntry.status, pageId, publishStatus: pagePublishedStatus, pageFound });
+  if (
+    pageEntry.status !== 201 ||
+    !pageId ||
+    pagePublishedStatus !== 200 ||
+    pocPage.status !== 200 ||
+    !pageFound
+  ) {
+    fail('cms/public-entry-read', {
+      createStatus: pageEntry.status,
+      pageId,
+      publishStatus: pagePublishedStatus,
+      pageFound,
+    });
   }
 
   // 13. R2: upload a real PNG, download it back, compare bytes.
@@ -332,9 +406,14 @@ async function main() {
     downloadedHash,
     bytesMatch: downloadedHash === uploadedHash,
     listStatus: mediaList.status,
-    listCount: (mediaList.json?.data?.items ?? []).length,
+    listCount: itemsOf(mediaList.json).length,
   });
-  if (upload.status !== 201 || !mediaItem?.url || downloadStatus !== 200 || downloadedHash !== uploadedHash) {
+  if (
+    upload.status !== 201 ||
+    !mediaItem?.url ||
+    downloadStatus !== 200 ||
+    downloadedHash !== uploadedHash
+  ) {
     fail('r2/media-round-trip', {
       uploadStatus: upload.status,
       body: upload.json ?? upload.text.slice(0, 500),
@@ -362,8 +441,16 @@ async function main() {
     isHtml: adminAfter.contentType.includes('text/html'),
     length: adminAfter.text.length,
   });
-  if (adminAfter.status !== 200 || !adminAfter.contentType.includes('text/html') || adminAfter.text.length < 100) {
-    fail('admin/admin-app', { status: adminAfter.status, contentType: adminAfter.contentType, length: adminAfter.text.length });
+  if (
+    adminAfter.status !== 200 ||
+    !adminAfter.contentType.includes('text/html') ||
+    adminAfter.text.length < 100
+  ) {
+    fail('admin/admin-app', {
+      status: adminAfter.status,
+      contentType: adminAfter.contentType,
+      length: adminAfter.text.length,
+    });
   }
 
   const setupAfter = await request('/_emdash/api/setup/status');
@@ -376,12 +463,19 @@ async function main() {
 try {
   await main();
 } catch (error) {
-  fail('unhandled', { message: error?.message ?? String(error), stack: error?.stack });
+  fail('unhandled', {
+    message: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : null,
+  });
 }
 
 evidence.finishedAt = new Date().toISOString();
 evidence.ok = evidence.failures.length === 0;
 writeFileSync(EVIDENCE_PATH, JSON.stringify(evidence, null, 2));
 console.log(`RUNTIME_EVIDENCE_JSON=${JSON.stringify(evidence)}`);
-console.log(evidence.ok ? 'STAGE1_RUNTIME_SMOKE=PASS' : `STAGE1_RUNTIME_SMOKE=FAIL (${evidence.failures.length} gate(s))`);
+console.log(
+  evidence.ok
+    ? 'STAGE1_RUNTIME_SMOKE=PASS'
+    : `STAGE1_RUNTIME_SMOKE=FAIL (${evidence.failures.length} gate(s))`,
+);
 process.exit(evidence.ok ? 0 : 1);
