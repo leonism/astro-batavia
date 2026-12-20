@@ -194,6 +194,31 @@ describe('import adapter (Stage 3B)', () => {
     }
   });
 
+  it('does not guess author guest status or duplicate pubDate into createdAt', async () => {
+    const s = await loadStage3A();
+    const { plan } = buildImportPlan({
+      manifest: s.manifest,
+      posts: s.posts,
+      authors: s.authors,
+      reportTranslationCandidatesCount: s.translationCandidates.length,
+    });
+    const post = plan.records.find(
+      (r) => r.sourcePath === 'src/content/blog/en/5g-technology-impact.mdx',
+    )!;
+    const p = post.payload as any;
+    expect(p.publishedAt).toBeTruthy();
+    expect(p.createdAt).toBeUndefined();
+    expect(post.preserved.pubDate).toBeTruthy();
+    expect(post.unresolved.some((d) => d.construct === 'pubDate-mapping')).toBe(true);
+
+    const author = plan.records.find(
+      (r) => r.contentType === 'author' && r.sourcePath.includes('alex-thompson'),
+    )!;
+    const a = author.payload as any;
+    expect(Object.prototype.hasOwnProperty.call(a, 'isGuest')).toBe(false);
+    expect(author.unresolved.some((d) => d.construct === 'isGuest')).toBe(true);
+  });
+
   it('produces stable idempotency keys and detects duplicate collisions', async () => {
     const s = await loadStage3A();
     const { plan, report } = buildImportPlan({

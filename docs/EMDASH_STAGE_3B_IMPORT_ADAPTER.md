@@ -25,13 +25,13 @@ PR: https://github.com/leonism/astro-batavia/pull/133 (open, unmerged)
 | post portable text                | `data.content` (Portable Text blocks)                               | verified shape; code-block docs excluded by Stage 3A                                                              |
 | post `description`                | `data.excerpt` + `seo.description`                                  | verified fields                                                                                                   |
 | post source slug `en/blog/<leaf>` | `slug=<leaf>`, `locale=en`; full source slug + route hint preserved | conservative (avoids locale/prefix duplication); route strategy must be confirmed before write mode               |
-| `pubDate`                         | `publishedAt`/`createdAt` (ISO)                                     | mapped; write-mode auth/permission implications unresolved                                                        |
+| `pubDate`                         | `publishedAt` only (ISO); `createdAt` omitted                       | source preserved; no evidence pubDate == createdAt                                                        |
 | `draft`                           | `status:'draft'` always (offline safe)                              | conservative                                                                                                      |
 | categories/tags                   | **not emitted** as `taxonomies`                                     | source values preserved + unresolved warning; EmDash expects term slugs resolved in locale; no term create/lookup |
 | `authorRef`                       | preserved only                                                      | unresolved (no byline ID resolution)                                                                              |
 | `heroImage`/alt                   | preserved only                                                      | unresolved (no media upload/ID mapping)                                                                           |
 | unknown frontmatter/extra fields  | preserved in plan record                                            | unresolved                                                                                                        |
-| author profile                    | byline create payload (`slug,displayName,bio,isGuest,locale`)       | slug validated against EmDash pattern; avatar/social/role/body unresolved                                         |
+| author profile                    | byline create payload (`slug,displayName,bio,locale`)       | slug validated against EmDash pattern; avatar/social/role/body unresolved                                         |
 
 ## Eligibility semantics
 

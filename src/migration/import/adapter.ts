@@ -357,6 +357,20 @@ function adaptPost(
       ),
     );
 
+  if (post.pubDate) {
+    unresolved.push(
+      diag(
+        post.sourcePath,
+        post.locale,
+        post.slug,
+        'pubDate-mapping',
+        'warning',
+        `Source pubDate mapped to publishedAt only; createdAt not set (no evidence pubDate == createdAt).`,
+        'Verify date semantics before write mode; set createdAt only with verified source.',
+      ),
+    );
+  }
+
   const payload: EmDashPostCreatePayload = {
     data: {
       title: post.title,
@@ -370,7 +384,6 @@ function adaptPost(
     ...(Object.keys(seo).length ? { seo } : {}),
     // taxonomies omitted: termSlug mapping not verified; source values preserved
     ...(post.pubDate ? { publishedAt: post.pubDate } : {}),
-    ...(post.pubDate ? { createdAt: post.pubDate } : {}),
   };
 
   diagnostics.push(...unresolved.filter((d) => d.severity === 'error'));
@@ -417,6 +430,7 @@ function adaptPost(
       creator: post.creator,
       authorImage: post.authorImage,
       authorURL: post.authorURL,
+      pubDate: post.pubDate,
       editDate: post.editDate,
       categoriesSource: post.categories,
       tagsSource: post.tags,
@@ -509,11 +523,23 @@ function adaptAuthor(
     );
   }
 
+  unresolved.push(
+    diag(
+      author.sourcePath,
+      author.locale,
+      author.slug,
+      'isGuest',
+      'warning',
+      'Author guest status unknown; isGuest omitted (not set to true/false without verified source data).',
+      'Set isGuest explicitly only when source/curation confirms guest status.',
+    ),
+  );
+
   const payload: EmDashBylineCreatePayload = {
     slug: author.slug,
     displayName: author.name,
     bio: author.bio,
-    isGuest: true,
+    // isGuest omitted: source has no verified guest-status field
     ...(author.locale ? { locale: author.locale } : {}),
   };
 
@@ -550,6 +576,7 @@ function adaptAuthor(
       bodyMarkdown: author.bodyMarkdown,
       bodyPortableText: author.bodyPortableText,
       unknownFrontmatter: author.unknownFrontmatter,
+      isGuest: undefined, // unknown; not asserted without verified source data
     },
   };
 }
