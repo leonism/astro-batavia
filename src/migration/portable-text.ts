@@ -281,8 +281,9 @@ function convertBlock(
       convertList(node as List, out, diagnostics, opts, key, markKey, 1);
       return;
     case 'code': {
-      // EmDash 1.8.0 portable-text parser/renderer supports {_type:'code', language?, code}.
-      // Verified from package dist/portable-text-*.mjs (markdownToPortableText/portableTextToMarkdown).
+      // EmDash 1.8.0 supports code PT node {_type:'code', language?, code}.
+      // Verified: dist/portable-text-*.mjs parser/serializer + src/components/Code.astro content renderer (ui.d.mts).
+      // Admin block-editor UI rendering not separately verified from minified bundle.
       const codeNode: any = node;
       if (typeof codeNode.value !== 'string') {
         addDiag(

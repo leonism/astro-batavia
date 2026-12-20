@@ -1,6 +1,6 @@
 # EmDash Stage 3D-1 — Portable Text Code-Block Compatibility (Offline)
 
-Date: 2026-12-21  
+Date: 2026-12-20
 Branch: `codex/emdash-stage-3d1-portable-text`  
 Base: `origin/dev` (`621831f`)
 
@@ -23,15 +23,21 @@ Fences present: python/js-lessons? (actual: python), bash, nix. No fence meta. N
 
 ## EmDash 1.8.0 schema/rendering evidence
 
-Inspected local package `emdash@1.8.0` (`/tmp/emdash-inspect/package/dist/portable-text-SVEtH9Wd.mjs`):
+Inspected local package `emdash@1.8.0`.
 
-- **Parser (`markdownToPortableText`)** handles marked token `type === "code"`:
-  - emits `{ _type: "code", _key: generateKey(), language: token.lang || void 0, code: token.text }`
-- **Renderer (`portableTextToMarkdown`)** handles `block._type === "code"`:
-  - emits fenced code: `` ``` + (block.language || "") `` + newline + `(block.code || "")` + newline + `` ``` ``
-- Supported fields observed: `_type`, `_key`, `language?`, `code`. No `meta`, no filename, no highlight lines.
+- **Portable-text parser/serializer (verified)** (`package/dist/portable-text-SVEtH9Wd.mjs`):
+  - Parser `markdownToPortableText`: marked token `type === "code"` -> `{ _type: "code", _key, language: token.lang || void 0, code: token.text }`
+  - Serializer `portableTextToMarkdown`: `block._type === "code"` -> fenced code using `` ``` + (block.language || "") `` and `block.code || ""`
+  - Observed fields: `_type`, `_key`, `language?`, `code`.
 
-Conclusion: fenced code block maps to EmDash native Portable Text code block (`_type:'code'`) in 1.8.0. Conversion marked supported only for this verified shape.
+- **Content/UI rendering component (verified)** (`package/src/components/Code.astro`; declared in `package/dist/ui.d.mts` as `Code` Portable Text block component):
+  - Accepts node `{ _type: "code"; _key; code; language?; filename? }`
+  - Renders `<pre><code>` with optional `language-${language}` class, optional filename header, `aria-label`.
+  - Returns `null` when `node.code` missing.
+
+- **Admin/editor block-editor UI rendering**: not separately verified from minified admin bundle in this pass (no explicit admin CodeBlock component source found in inspected dist). Parser/serializer + content component support is verified.
+
+Conclusion: fenced code block maps to EmDash native Portable Text code block (`_type:'code'`) with verified parser/serializer/content-render support in 1.8.0. Conversion limited to verified fields (`code`, optional `language`). `meta`/filename/highlight not verified as source-mappable; `meta` remains blocked.
 
 ## Conversion decision
 

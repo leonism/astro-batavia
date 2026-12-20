@@ -49,7 +49,7 @@ export interface PortableTextBlock {
   level?: number;
 }
 
-/** EmDash 1.8.0 portable-text renderer/parser supports _type:'code' with language+code. */
+/** EmDash 1.8.0 code PT node (verified parser/serializer + content Code.astro renderer): _type:'code', language?, code. */
 export interface PortableTextCodeBlock {
   _type: 'code';
   _key: string;
