@@ -113,7 +113,7 @@ jobs:
                 const detail = JSON.stringify(value).replaceAll("|", "\\|");
                 lines.push(`| ${name} | ${detail.length > 300 ? detail.slice(0, 300) + "…" : detail} |`);
               }
-              lines.push("", `result: ${e.ok ? "PASS" : "FAIL"}`, "", "failures:", "```", JSON.stringify(e.failures, null, 2), "```");
+              lines.push("", "result: " + (e.ok ? "PASS" : e.failures.length + " gate(s) failed"), "", "failures:", "```", JSON.stringify(e.failures, null, 2), "```");
               fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
             '
           fi

@@ -2,9 +2,9 @@
 
 ## Status
 
-**Incomplete / No-Go for Stage 2 as executed in this environment.**
+**Build + local-emulated Worker runtime + CMS/D1/R2/DO smoke: PASS on Linux CI. Stage 2 still not started.**
 
-Stage 1 was started only after confirming PR #129 was merged into `dev`. This PoC proves dependency installation, the isolated Astro/EmDash/Cloudflare server build, and that the existing static app is unaffected. It **did not** prove Cloudflare Worker runtime, EmDash admin, D1, R2, Portable Text lifecycle, block rendering, localization runtime, or draft/public security behavior: the local dev/Worker runtime is blocked because workerd/miniflare requires macOS 13.5+ while this machine runs macOS 12.6.0.
+Stage 1 was started only after confirming PR #129 was merged into `dev`. The PoC proves dependency installation, the isolated Astro/EmDash/Cloudflare server build, default static build isolation, and Linux CI Worker-runtime behavior against local workerd/miniflare bindings (D1/R2/DO). It **did not** prove real Cloudflare deployment, real remote D1/R2, production route/config changes, content migration, Portable Text lifecycle, custom block rendering, localization runtime, or full admin UI workflows beyond API smoke.
 
 ## 1. Executive summary
 
@@ -13,8 +13,8 @@ Stage 1 was started only after confirming PR #129 was merged into `dev`. This Po
 - Packages installed successfully: `emdash@1.8.0`, `@emdash-cms/cloudflare@1.8.0`, `@astrojs/cloudflare@15.0.0`, `@astrojs/react@7.1.10`, `react@18.3.1`, `react-dom@18.3.1`, `cf@1.2.0` (dev).
 - Added isolated PoC wiring files: `astro.poc.config.mjs`, `cloudflare.poc.config.ts`, `src/worker.ts`, `src/poc/live.config.ts` (kept out of `src/live.config.ts` to protect the default static build), `src/poc/emdash-poc-integration.mjs`, `src/poc/pages/*`.
 - The PoC server build (`npx astro build --config astro.poc.config.mjs`) **passes** on Node 24 and emits `.cloudflare/output/v1/workers/default`.
-- The PoC dev server cannot start on this machine: miniflare/workerd refuses to run on macOS 12.6.0 (requires macOS 13.5+). Runtime behavior is therefore unverified.
-- Existing static app default build passes on Node 24 with PoC deps/config present (`npm run build:only` exit 0, 445 pages).
+- Linux CI runtime validation workflow (`.github/workflows/emdash-stage-1-runtime.yml`, run [50579582348](https://github.com/leonism/astro-batavia/actions/runs/50579582348), branch SHA `60054fa`) **passed** on Ubuntu with Node `v24.24.0` / npm `11.21.3`: `npm ci`, default static build (445 pages), PoC server build, local Worker dev runtime, D1 init/CRUD, R2 round-trip, DO instantiation, admin endpoint, and draft/public security smoke.
+- The local macOS 12.6.0 machine still cannot run workerd/miniflare; runtime proof comes from Linux CI, not this machine.
 - Canonical tracked lockfile is npm `package-lock.json`; it is kept in sync with `package.json`.
 - PoC `cloudflare.poc.config.ts` has **no cron trigger** (not required for Stage 1; see section 9).
 - No production Cloudflare resources created/modified. No secrets committed. No existing content/routes/services removed.
@@ -51,8 +51,9 @@ Findings:
 
 - `npm install` succeeded (peer warnings for unrelated TS-eslint vs TS 7.x already present in repo ecosystem).
 - The PoC server build succeeds (Astro + Cloudflare adapter + EmDash integration) without launching workerd.
-- The PoC dev server launches miniflare/workerd and fails on macOS 12.6.0; runtime validation is blocked, not the build.
-- `src/live.config.ts` is auto-discovered by Astro; leaving it in `src/` broke the default static build. It is kept at `src/poc/live.config.ts` and copied only into an isolated worktree for PoC runs.
+- Local macOS 12.6.0 still cannot run workerd/miniflare (`miniflare` requires macOS 13.5+); that blocks only local runtime, not Linux CI.
+- `src/live.config.ts` is auto-discovered by Astro; leaving it in `src/` broke the default static build. It is kept at `src/poc/live.config.ts` and copied only into an isolated throwaway runner for PoC runs.
+- `src/middleware.ts` previously imported `jsdom` at module scope; `jsdom -> whatwg-url -> tr46` hits `require("punycode/")`, which the workerd bundle cannot resolve. Middleware now lazy-loads jsdom only for `Accept: text/markdown` negotiation and degrades to HTML when unavailable. This unblocked Worker startup.
 
 ## 4. Installation instructions
 
@@ -71,9 +72,9 @@ If dependency entries change, refresh the tracked lockfile with:
 npm install --package-lock-only --ignore-scripts
 ```
 
-## 5. Safe PoC testing instructions (intended)
+## 5. Safe PoC testing instructions
 
-> Runtime not validated in this environment: the dev server requires workerd/miniflare, which does not run on macOS 12.6.0.
+> Local macOS 12.6.0 cannot run workerd/miniflare. The validated runtime path is the Linux CI workflow below; local instructions remain for a supported machine.
 
 ### Preferred: temporary git worktree (no risk to current working files)
 
@@ -108,6 +109,21 @@ npm run dev -- --config astro.poc.config.mjs
 ```
 
 This never deletes or overwrites files in the original working directory.
+
+### 5.1 Linux CI runtime validation (validated)
+
+Workflow: `.github/workflows/emdash-stage-1-runtime.yml` (`workflow_dispatch` + scoped push on this PoC branch only). It runs on `ubuntu-latest`, Node 24, no Cloudflare secrets, no deploy, no production D1/R2/DNS. It copies `src/poc/live.config.ts` and `cloudflare.poc.config.ts` into the throwaway runner only and removes them in cleanup.
+
+Validated run: [50579582348](https://github.com/leonism/astro-batavia/actions/runs/50579582348) (commit `60054fa0ea702a5963b99c764419123d51970a0a`).
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Build success | PASS | `npm ci` clean install; default static build `445 page(s) built`; PoC server build completed with `astro.poc.config.mjs` / local Worker config. |
+| Runtime success | PASS | `/_emdash/api/health` returned `200` `{product:"emdash", version:"1.8.0"}` on local dev runtime (`node v24.24.0`, `npm 11.21.3`). |
+| CMS functional success | PASS | setup status `needsSetup:true` before bootstrap; dev bypass created admin (`dev@emdash.local`, role 50) and issued PAT; `/api/auth/me` resolved admin; schema listed `pages,posts`; draft post created (`201`), published (`200`), public `/poc` rendered published title; page entry created/published and `/poc/page/stage-1-runtime-page` rendered `Found: yes`; R2 upload/download SHA-256 matched (`a4bcd7...3443`, 1x1 PNG); `EMDASH_ROOMS` DO websocket upgrade opened then closed `4403 "No valid token"` (instantiated). |
+| Security validation success | PASS (smoke scope) | admin before setup redirected `302 -> /_emdash/admin/setup`; anonymous `GET /_emdash/api/content/posts` returned `401` before publish; draft title absent from public `/poc` before publish; second draft remained absent from public `/poc` after first publish while present in authenticated list; admin `/_emdash/admin/` served `200 text/html` after setup. Not a full security audit. |
+
+Commands in CI: `npm ci`, `npm run build:only`, `npx astro build --config astro.poc.config.mjs`, `npm run dev -- --config astro.poc.config.mjs` + `node scripts/emdash-poc-runtime-smoke.mjs`.
 
 ### Alternative: guarded file creation in the current worktree
 
@@ -159,29 +175,34 @@ Do not commit real values.
 - Stage 1 does not deploy or validate scheduled publishing/maintenance. A `* * * * *` trigger would create unexplained recurring execution if deployed.
 - PoC config omits cron. Reintroduce only in isolated staging when schedule-dependent behavior is explicitly validated and documented.
 
-## 10. EmDash administrative access instructions (intended)
+## 10. EmDash administrative access instructions (validated smoke path)
 
-- Start PoC dev server (`astro.poc.config.mjs`).
-- Open `/_emdash/admin/`.
-- Complete setup wizard / sign in with configured auth.
-- Not executed in this environment.
+- Linux CI copied `src/poc/live.config.ts` → `src/live.config.ts` and `cloudflare.poc.config.ts` → `cloudflare.config.ts` in a throwaway runner.
+- Started `npm run dev -- --config astro.poc.config.mjs` (local workerd/miniflare bindings, no Cloudflare credentials).
+- `GET /_emdash/admin/` before setup: `302` redirect to `/_emdash/admin/setup`.
+- Dev-only bootstrap: `GET /_emdash/api/setup/dev-bypass?token=1` returned `200`, created admin `dev@emdash.local` (role 50), issued `ec_pat_…` token.
+- `GET /_emdash/api/auth/me` with bearer token returned the admin identity.
+- `GET /_emdash/admin/` after setup: `200 text/html` (23,980 bytes).
+
+Full interactive admin UI walkthrough was not performed; smoke proves endpoint availability/auth gate, not every admin screen.
 
 ## 11. Content model implemented
 
-No runtime-backed EmDash schema created (blocked before runtime). PoC code includes route scaffolding for:
+Runtime-proven (seeded by EmDash default): collections `posts` and `pages` visible through `/ _emdash/api/schema/collections`.
 
-- Posts collection query (`getEmDashCollection('posts')`) on `/poc`.
-- Page entry query (`getEmDashEntry('pages', { slug })`) on `/poc/page/[slug]`.
+PoC routes validated:
+- `/poc` lists published posts via `getEmDashCollection('posts')`.
+- `/poc/page/[slug]` reads a page via `getEmDashEntry('pages', slug)`.
 
-Intended Stage 1 schema (not implemented): posts, authors, pages, blocks (hero/featureGrid/cta/featuredPosts/faq), locales en/es/ja.
+Not implemented in this PoC: authors/pages/blocks schema customization, 5 required custom blocks, locales en/es/ja content model.
 
 ## 12. Portable Text implementation
 
-Not implemented/validated. Blocker prevented runtime.
+Not implemented/validated.
 
 ## 13. Custom block implementation
 
-Not implemented/validated. Existing Astro components identified for reuse in Stage 0 remain target mapping.
+Not implemented/validated.
 
 ## 14. Localization implementation
 
@@ -189,59 +210,75 @@ Not implemented/validated.
 
 ## 15. Draft/published content security findings
 
-Not validated. No public/draft runtime evidence.
+Validated (smoke scope, Linux CI run 50579582348):
+- Anonymous `GET /_emdash/api/content/posts?limit=100` before publish: `401` (no anonymous content-list read).
+- Draft post (`stage-1-runtime-smoke`, status draft) absent from public `/poc` before publish.
+- Same post published via `POST /_emdash/api/content/posts/{id}/publish` (`200`, status `published`).
+- Published title present on public `/poc` (`200`, no error marker).
+- Second draft (`stage-1-runtime-smoke-draft-only`) created after publish: absent from public `/poc`, present in authenticated admin list.
+- Public page route `/poc/page/stage-1-runtime-page` returned `200` and rendered published page content.
+
+Not validated: admin preview-token draft visibility rules beyond route smoke, role matrix beyond admin PAT, XSS/content sanitization, real deployment security headers/WAF/edge behavior.
 
 ## 16. Test results and actual command output summaries
 
-Validation environment: Node `v24.14.1`, npm `11.21.3`. Canonical tracked lockfile: `package-lock.json`.
+Local validation (macOS 12.6.0, Node `v24.14.1`, npm `11.21.3`):
 
-| Command                                                                    | Result                                                                                                                         |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `git fetch origin --prune`                                                 | pass                                                                                                                           |
-| `source ~/.nvm/nvm.sh && nvm use 24.14.1 && node -v`                       | `v24.14.1`                                                                                                                     |
-| `npm install --package-lock-only --ignore-scripts` (Node 24)               | pass; tracked `package-lock.json` synced with new deps                                                                         |
-| `npm run build:only` (Node 24, default static app)                         | **pass** (exit 0). 445 page(s) built.                                                                                          |
-| `npm run lint` (Node 24)                                                   | **fail (pre-existing tooling mismatch)**: `typescript-eslint does not support TS 7.0`                                          |
-| `npm run format:check` (Node 24)                                           | **fail (pre-existing repo-wide)**: Prettier reports existing codebase files (not modified by this correction)                  |
-| PoC server build `npx astro build --config astro.poc.config.mjs` (Node 24) | **pass** (exit 0). Server built; output in `.cloudflare/output/v1/workers/default`.                                            |
-| PoC dev server `npx astro dev --config astro.poc.config.mjs` (Node 24)     | **fail (local environment blocker)**: `Unsupported macOS version ... minimum requirement is macOS 13.5.0+` (miniflare/workerd) |
-| `git diff --check`                                                         | pass                                                                                                                           |
+| Command | Result |
+| --- | --- |
+| `npm run build:only` | **pass** (445 pages). |
+| `npx astro build --config astro.poc.config.mjs` | **pass** (PoC server build). |
+| `npm exec astro build -- --config astro.poc.config.mjs` | **fail** (npm swallows `--config`; not a PoC incompatibility). |
+| `npm run dev -- --config astro.poc.config.mjs` | **fail (local env blocker)**: workerd/miniflare requires macOS 13.5+. |
+| `npx tsc --noEmit -p tsconfig.json` | **pass** after smoke-script typing fix. |
+| `git diff --check` | pass. |
 
-Current PR head check conclusions are recorded on PR #130.
+Linux CI runtime run [50579582348](https://github.com/leonism/astro-batavia/actions/runs/50579582348) (Ubuntu, Node `v24.24.0`, npm `11.21.3`, SHA `60054fa`):
+
+| Command / gate | Result |
+| --- | --- |
+| `npm ci` | pass (clean install). |
+| `npm run build:only` | pass (445 pages, 49.66s). |
+| `npx astro build --config astro.poc.config.mjs` | pass. |
+| `npm run dev -- --config astro.poc.config.mjs` + smoke script | pass. |
+| Worker health `/_emdash/api/health` | pass (`200`, product `emdash`, version `1.8.0`). |
+| D1 setup/init + migrations | pass (`needsSetup:true` fresh, dev bypass bootstrap succeeded). |
+| D1 CRUD/content lifecycle | pass (create draft 201, publish 200, authenticated list sees drafts). |
+| R2 media round-trip | pass (upload 201, download 200, SHA-256 match, list count 1). |
+| DO `EMDASH_ROOMS` | pass (websocket opened, closed `4403 No valid token` = instantiated). |
+| Admin endpoint | pass (302 before setup, 200 HTML after setup). |
+| Draft/public security smoke | pass (anonymous API 401, draft hidden public before/after publish, published visible). |
 
 ## 17. Known limitations
 
-- No Cloudflare Worker runtime validation on this machine (dev server blocked by workerd on macOS 12.6.0).
-- No EmDash admin/auth flow validation.
-- No D1/R2 runtime CRUD/media proof.
+- Runtime proof is local-emulated workerd/miniflare on Linux CI only; no real Cloudflare Worker deployment, no remote D1/R2, no production credentials/routes/DNS.
+- Local macOS 12.6.0 cannot run workerd/miniflare.
+- No full admin UI manual walkthrough (only endpoint/auth smoke).
 - No Portable Text rendering proof.
 - No custom block rendering proof.
 - No locale/translation runtime proof.
-- No draft/public access security proof.
-- PoC pages are isolated and not wired into production routes; a PoC run requires `src/live.config.ts` inside an isolated worktree (see section 5).
+- No content migration.
+- Security smoke is not a full audit (no role-matrix beyond admin PAT, no preview-token abuse tests, no edge/WAF/header audit).
+- PoC pages are isolated (`/poc*`), not wired into production routes.
 
 ## 18. Technical risks
 
-- macOS/tooling blocker may mask further incompatibilities.
-- `src/live.config.ts` auto-discovery conflicts with the static default build unless isolated.
+- Real Cloudflare bindings/limits/permissions may differ from local emulation.
+- `src/live.config.ts` auto-discovery conflicts with static default build unless isolated.
+- Module-scope Node/DOM deps can break Worker bundling (seen/fixed: `jsdom` in middleware).
 - Adding EmDash deps introduces large dependency surface and peer warning noise.
-- Astro 7.5.2 + `@astrojs/cloudflare@15` peer is narrow; runtime still unproven.
-- Worker runtime differences may break existing Node-dependent code paths (middleware/markdown negotiation/scripts).
-- Cloudflare Pages/npm CI can fail when the tracked `package-lock.json` drifts from `package.json`; keep the lockfile synced.
+- Astro 7.5.2 + `@astrojs/cloudflare@15` peer range is narrow.
 
-## 19. Recommended Stage 2 architecture
+## 19. Recommended next step (still staged)
 
-Do not proceed to Stage 2 until Stage 1 passes on a supported environment (macOS 13.5+ / Linux CI) with isolated Cloudflare dev resources. The build already succeeds; the missing evidence is runtime.
-
-Recommended next step:
-
-1. Run the PoC on a supported runner.
-2. Start the dev/Worker runtime and validate EmDash admin + D1 + R2 + Portable Text + 5 blocks + 3 locales + draft isolation.
-3. Only then design Stage 2 isolated staging Worker/D1/R2/secrets.
+Runtime smoke gate is now green on Linux CI local emulation. Before Stage 2 migration work:
+1. Decide/record go/no-go for Stage 2 scope (isolated staging Worker + real remote D1/R2, still no production cutover/content migration).
+2. Validate against real Cloudflare staging resources (remote D1/R2/DO) with least-privilege credentials.
+3. Implement/validate missing Stage 1 product requirements still unproven: Portable Text, 5 blocks, locales en/es/ja, full admin workflow.
 
 ## 20. Explicit go/no-go recommendation
 
-**No-Go** for Stage 2 (and no migration). Build feasibility is proven, but the runtime feasibility gate is not passed due to missing runtime evidence.
+**Conditional Go for Stage 2 *planning/isolation setup only*** (isolated staging, no production cutover, no content migration). **No-Go for production migration / Stage 2 feature-complete claim** until real staging resources and missing product requirements (Portable Text, blocks, locales, full admin workflow) are validated.
 
 ## 21. Cloudflare Pages failure (historical) - root cause and correction
 
