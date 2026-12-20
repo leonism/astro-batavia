@@ -1,0 +1,113 @@
+# EmDash Stage 2A — Preflight & Readiness (Planning)
+
+Status: **planning only / no resources provisioned**. Date: 2026-12-20.
+
+Purpose: record verified facts, unknowns, and the exact external confirmations needed before any Cloudflare staging resource is created.
+
+## 1. Verified facts
+
+| Item                                                                                                                                    | Evidence                                                                                                           | Status                     |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| Base branch is `dev`; PR #130 open/unmerged (`codex/emdash-stage-1-poc` -> `dev`).                                                      | GitHub PR #130 API/body; local git.                                                                                | Verified                   |
+| Stage 1 reviewed head (this preflight): `47ccfd8f388592c61236b6f9b6ba611a30727160`.                                                     | PR #130 head SHA.                                                                                                  | Verified                   |
+| Stage 0 docs exist on `dev`.                                                                                                            | `docs/EMDASH_MIGRATION*.md`, `EMDASH_ARCHITECTURE.md`, `EMDASH_CONTENT_MODEL.md`, `EMDASH_ACCEPTANCE_CRITERIA.md`. | Verified                   |
+| Default app remains static (`astro.config.mjs` has `output: 'static'`).                                                                 | `astro.config.mjs`.                                                                                                | Verified                   |
+| Existing deploy workflows are GitHub Pages/static + PR checks; no Cloudflare deploy workflow.                                           | `.github/workflows/static.yml`, `pr-check.yml`, `lighthouse.yml`, `link-checker.yml`.                              | Verified                   |
+| Existing CI/deploy workflows target `main` (not `dev`); migration PRs target `dev`.                                                     | Workflow `on:` branches.                                                                                           | Verified (planning impact) |
+| Stage 1 PoC config is isolated (`astro.poc.config.mjs`, `cloudflare.poc.config.ts`) and not wired into default build.                   | Stage 1 branch/PR evidence.                                                                                        | Verified                   |
+| Linux CI local workerd/miniflare runtime smoke PASS for Stage 1 PoC (build/runtime/CMS functional/security smoke/markdown negotiation). | Actions run [50591924047](https://github.com/leonism/astro-batavia/actions/runs/50591924047), SHA `47ccfd8`.       | Verified (CI emulation)    |
+| Markdown negotiation contract in Worker runtime: `GET /poc` Accept markdown -> `200 text/markdown; charset=utf-8`, markdown body.       | Same run, `markdown-negotiation` gate.                                                                             | Verified (CI emulation)    |
+| D1/R2/DO local bindings exercised by smoke (setup/content/R2 round-trip/DO websocket close 4403).                                       | Same run artifact/log evidence.                                                                                    | Verified (CI emulation)    |
+| EmDash Cloudflare target needs Worker + D1 + R2 + DO binding + cron + nodejs_compat + worker entrypoint exports.                        | https://docs.emdashcms.com/deployment/cloudflare/ (checked 2026-12-20); EmDash template.                           | Verified (docs)            |
+| Secrets must be runtime-managed; `EMDASH_ENCRYPTION_KEY` must be backed up; previews must not point at prod DB/bucket.                  | EmDash Cloudflare docs (checked 2026-12-20).                                                                       | Verified (docs)            |
+| Site import/export unsuitable for Workers Free (10ms CPU); may need Paid/higher CPU limit.                                              | EmDash Cloudflare docs (checked 2026-12-20).                                                                       | Verified (docs)            |
+
+## 2. Unverified assumptions (must not be treated as facts)
+
+| Assumption                                                                                                                                  | Why unverified                                           | Risk                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------ |
+| A Cloudflare account/zone exists for this project and is available for staging.                                                             | No owner confirmation; no credentials/resources in repo. | Cannot provision.                                |
+| Workers Paid plan (or equivalent) is available.                                                                                             | Plan/billing not visible.                                | Import/export/media hashing/CPU limits may fail. |
+| Domain/routing strategy (workers.dev vs custom domain) decided.                                                                             | No owner input.                                          | Wrong route/DNS assumptions.                     |
+| GitHub environments/approvers available for protected staging/prod workflows.                                                               | Repo settings not visible from code.                     | Unsafe deployment controls.                      |
+| D1/R2/DO availability and account limits sufficient.                                                                                        | No account access.                                       | Provisioning blocked mid-stage.                  |
+| Astro v7 + `@astrojs/cloudflare` v15 + EmDash 1.8.0 compatible in real CF deployment (not only local emulation).                            | Only local emulation proven.                             | Runtime differences on real CF.                  |
+| Current static-site behavior/redirects can be preserved under Worker SSR without regression.                                                | No staging parity test.                                  | SEO/URL/cache regressions.                       |
+| Existing `npm run build` post-build scripts (sitemap/compress/generate-markdown) are compatible with server-output Worker deployment model. | Not evaluated in Stage 2A code.                          | Build/deploy mismatch.                           |
+
+## 3. External information required from infrastructure owner
+
+Provide before any Stage 2B provisioning action:
+
+1. **Cloudflare account ownership**: account name/ID (not secret values), who controls it, and environment separation policy.
+2. **Plan confirmation**: Workers plan (Free/Paid/Enterprise), D1/R2/DO enabled, relevant limits.
+3. **Domain decision**: use `workers.dev` for staging? production domain? DNS authority/zone ownership.
+4. **Resource naming approval**: staging/prod Worker, D1, R2 names (or supplied names).
+5. **Secrets handling**: approved secret manager/process; who creates `EMDASH_ENCRYPTION_KEY`; backup escrow location.
+6. **GitHub deployment controls**: environment names, required reviewers, who can approve staging/prod.
+7. **Data policy**: can staging contain synthetic/test content only? any restriction on media uploads.
+8. **Observability**: preferred logging/error reporting destination and alert contacts.
+9. **Backup/restore owner**: who runs D1/R2 backup and restore drills; RPO/RTO expectations.
+
+## 4. Cloudflare account / permission prerequisites
+
+Minimum permissions needed (least privilege, separate staging/prod where possible):
+
+- Workers Scripts: edit/deploy for target Worker.
+- D1: create/read/write for target DB (staging only for staging).
+- R2: create/read/write for target bucket (staging only for staging).
+- Durable Objects: manage DO bindings/classes for target Worker.
+- Workers Routes/domains: only if custom domain used (separate approval).
+- Secrets: put/list metadata as needed (no secret values in repo/logs).
+- Observability/logs: read/tail for verification.
+
+Do not use global account-admin tokens for CI if scoped tokens are available.
+
+## 5. Resource / plan-limit verification checklist
+
+Owner/implementer must confirm before provisioning:
+
+- [ ] Workers Paid or acceptable plan confirmed for import/export/media hashing needs.
+- [ ] D1 database limits/region requirements reviewed for expected content size.
+- [ ] R2 bucket region/privacy/public access model decided.
+- [ ] DO availability confirmed; `EmDashRoom` sqlite class acceptable.
+- [ ] Cron trigger allowed and schedule approved (staging/prod may differ).
+- [ ] Worker CPU/memory/request limits acceptable; `limits.cpuMs` need assessed.
+- [ ] `nodejs_compat` and compatibility date (`2026-02-24` baseline from EmDash template/PoC; revalidate at implementation) accepted.
+- [ ] Build/deploy toolchain decided (`cf` v15 path vs `wrangler`; one path only).
+- [ ] Staging domain/TLS/route plan confirmed.
+- [ ] Backup/export mechanism for D1 and R2 confirmed.
+
+## 6. Deployment safety checklist (pre-execution, future stage)
+
+- [ ] PR #130 reviewed/decided (merge decision is owner choice; do not auto-merge).
+- [ ] Staging resources created with dedicated names/IDs.
+- [ ] Secrets created only in target environment.
+- [ ] `EMDASH_ENCRYPTION_KEY` generated and backed up.
+- [ ] First deploy pointed at staging resources only.
+- [ ] Admin setup completed on staging; setup wizard not publicly exposed afterward.
+- [ ] Draft/public isolation verified on real staging.
+- [ ] Markdown negotiation verified on real staging.
+- [ ] D1/R2/DO behavior verified on real staging.
+- [ ] Rollback command/path tested or dry-run documented.
+
+## 7. Staging readiness decision
+
+**Decision: NOT READY for provisioning/execution (planning ready).**
+
+Ready now:
+
+- Stage 1 evidence recorded and separated from real-CF claims.
+- Target architecture, isolation rules, naming/binding conventions, and rollback requirements documented.
+
+Blocked before provisioning:
+
+- No confirmed Cloudflare account/plan/permissions.
+- No confirmed domain/route strategy.
+- No approved resource names/IDs or secret management owner.
+- No authorized staging workflow/execution approval.
+- No real Cloudflare staging validation yet.
+
+## 8. Stage 2A exit condition
+
+Stage 2A is complete when these docs are reviewed and the owner supplies the missing external inputs above. Stage 2B (provisioning) may start only with explicit owner authorization.

@@ -14,6 +14,11 @@ Stage 0 audit/planning docs (no application changes):
 - [`EMDASH_MIGRATION_MAPPING.md`](./EMDASH_MIGRATION_MAPPING.md) — source inventory/counts, field/route/media/SEO mapping, PT compatibility.
 - [`EMDASH_ACCEPTANCE_CRITERIA.md`](./EMDASH_ACCEPTANCE_CRITERIA.md) — measurable gates per phase.
 
+Stage 2A infrastructure preflight/planning docs (no provisioning/deploy):
+
+- [`EMDASH_STAGE_2_INFRASTRUCTURE.md`](./EMDASH_STAGE_2_INFRASTRUCTURE.md) — target CF architecture, env isolation, bindings, deployment/ops/rollback plan.
+- [`EMDASH_STAGE_2_PREFLIGHT.md`](./EMDASH_STAGE_2_PREFLIGHT.md) — verified facts/unknowns, owner inputs, readiness decision.
+
 ## Directory Structure
 
 - **`src/services/`**: Core business logic/data access (e.g., `BlogService.ts`, `SEOService.ts`, `SchemaService.ts`).
