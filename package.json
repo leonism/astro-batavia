@@ -12,7 +12,8 @@
     "preview": "astro preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "emdash:migrate:dry-run": "tsx scripts/emdash-migrate-dry-run.ts"
   },
   "keywords": [],
   "author": "Gemika Haziq Nugroho",
@@ -44,6 +45,7 @@
     "@eslint/js": "^9.39.2",
     "@types/html-minifier-terser": "^7.0.2",
     "@types/jsdom": "^28.0.3",
+    "@types/mdast": "^4.0.4",
     "@types/turndown": "^5.0.6",
     "@typescript-eslint/eslint-plugin": "^8.60.1",
     "@typescript-eslint/parser": "^8.60.1",
@@ -63,14 +65,21 @@
     "prettier": "^3.7.4",
     "prettier-plugin-astro": "^0.14.1",
     "prettier-plugin-tailwindcss": "^0.8.0",
+    "remark-frontmatter": "^5.0.0",
+    "remark-gfm": "^4.0.1",
+    "remark-mdx": "^3.1.1",
+    "remark-parse": "^11.0.0",
     "rollup-plugin-brotli": "^3.1.0",
     "rollup-plugin-gzip": "^4.1.1",
     "terser": "^5.43.1",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "typescript-eslint": "^8.60.1",
+    "unified": "^11.0.5",
+    "unist-util-visit": "^5.2.0",
     "vite-plugin-imagemin": "^0.6.1",
     "vitest": "^4.0.17",
+    "yaml": "^2.9.1",
     "zstd-napi": "^0.0.12"
   }
 }

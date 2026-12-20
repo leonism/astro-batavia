@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "generatedAt": "deterministic",
+  "entries": [
+    {
+      "contentType": "author",
+      "conversionStatus": "converted",
+      "diagnostics": [],
+      "migrationStatus": "pending",
+      "normalizedPayloadHash": "9cfe172f52edbaf83de8d8c79797493f342d1e30139e225cec3d1abd5a7ed63c",
+      "slug": "alex-thompson",
+      "sourceHash": "8b6c356eb599309caf223ad6bc75228cb9f99b941ec7ce8075c8e0c66a438a4f",
+      "sourceId": "author:alex-thompson",
+      "sourcePath": "src/content/authors/alex-thompson.md",
+      "validationStatus": "valid"
+    },
+    {
+      "contentType": "author",
+      "conversionStatus": "converted",
+      "diagnostics": [],
+      "migrationStatus": "pending",
+      "normalizedPayloadHash": "1d5840106506ed35682b318c7993c78cbea869f83282e5ef7a21a6651fca1ae9",
+      "slug": "amanda-foster",
+      "sourceHash": "f6ded44f691f4443b6239b31c37ca3ec407f219510390a382f9b533749de2437",
+      "sourceId": "author:amanda-foster",
+      "sourcePath": "src/content/authors/amanda-foster.md",
+      "validationStatus": "valid"
+    }
+  ],
+  "note": "Trimmed sample; full deterministic manifest produced by npm run emdash:migrate:dry-run"
+}

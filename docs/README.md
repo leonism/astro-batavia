@@ -14,6 +14,9 @@ Stage 0 audit/planning docs (no application changes):
 - [`EMDASH_MIGRATION_MAPPING.md`](./EMDASH_MIGRATION_MAPPING.md) — source inventory/counts, field/route/media/SEO mapping, PT compatibility.
 - [`EMDASH_ACCEPTANCE_CRITERIA.md`](./EMDASH_ACCEPTANCE_CRITERIA.md) — measurable gates per phase.
 
+Stage 3A content migration engine (local dry-run, no remote writes):
+
+- [`EMDASH_STAGE_3A_CONTENT_MIGRATION_ENGINE.md`](./EMDASH_STAGE_3A_CONTENT_MIGRATION_ENGINE.md) — deterministic migration/manifest/report pipeline.
 ## Directory Structure
 
 - **`src/services/`**: Core business logic/data access (e.g., `BlogService.ts`, `SEOService.ts`, `SchemaService.ts`).
