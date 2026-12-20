@@ -11,6 +11,7 @@ import {
 import type { NormalizedAuthor, NormalizedPost } from '../types.js';
 import { stableStringify } from '../utils.js';
 import { buildImportPlan } from './adapter.js';
+import { buildMappingReport, renderMappingReportMd } from './mapping-report.js';
 
 export interface ImportRunOptions {
   rootDir: string;
@@ -95,10 +96,27 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     'utf8',
   );
 
+  const mappingReport = buildMappingReport({
+    importReport: report,
+    importPlan: plan,
+    stage3aReport: stage3a,
+  });
+  await fs.writeFile(
+    path.join(opts.outDir, 'mapping-report.json'),
+    stableStringify(mappingReport) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'mapping-report.md'),
+    renderMappingReportMd(mappingReport) + '\n',
+    'utf8',
+  );
+
   return {
     plan,
     report,
     stage3a,
+    mappingReport,
     exitCode: report.diagnostics.some((d) => d.severity === 'error') ? 1 : 0,
   };
 }

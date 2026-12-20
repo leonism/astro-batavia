@@ -168,7 +168,12 @@ export interface MediaReference {
   field: string;
   value: string;
   altText?: string;
+  /** local path vs external URL (by source value). */
+  kind: 'local' | 'external';
+  /** true only for local references whose target file was not found. */
+  missingLocal: boolean;
   localAvailable: boolean;
+  /** file extension when detectable. */
   mediaType?: string;
   requiresManualReview: boolean;
 }
