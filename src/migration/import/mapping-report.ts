@@ -41,9 +41,10 @@ export interface MappingReport {
   diagnosticClasses: DiagnosticClass[];
   media: {
     totalReferences: number;
-    local: number;
+    localAvailable: number;
+    missingLocal: number;
     external: number;
-    missingOrInvalid: number;
+    needsManualReview: number;
     requiresUploadManifest: number;
     notes: string[];
     sample: Array<Record<string, unknown>>;
@@ -58,7 +59,9 @@ export interface MappingReport {
   routesAndSlugs: {
     preserved: boolean;
     rule: string;
-    collisionCount: number;
+    collisionCount: number | null;
+    collisions: Array<{ key: string; sourcePaths: string[]; sourceIds: string[] }>;
+    evaluated: boolean;
   };
   authors: { rule: string; unresolvedCount: number };
   taxonomies: { rule: string; unresolvedCount: number };
@@ -324,6 +327,10 @@ function categoryFor(construct: string): string {
   return 'schema-mismatch';
 }
 
+function isExternalValue(v: unknown): boolean {
+  return typeof v === 'string' && (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(v) || v.startsWith('//') || /^(mailto|data|tel):/i.test(v));
+}
+
 function dispositionFor(
   category: string,
   construct: string,
@@ -426,11 +433,10 @@ export function buildMappingReport(input: {
   for (const c of classes) byCategory[c.category] = (byCategory[c.category] || 0) + c.count;
 
   const media = (input.stage3aReport?.media || []) as Array<any>;
-  const local = media.filter((m) => m.mediaType === 'local' || m.localAvailable === true).length;
-  const external = media.filter((m) => m.mediaType && m.mediaType !== 'local').length;
-  const missingOrInvalid = media.filter(
-    (m) => m.localAvailable === false || m.requiresManualReview === true,
-  ).length;
+  const external = media.filter((m) => m.kind === 'external' || isExternalValue(m.value)).length;
+  const missingLocal = media.filter((m) => (m.kind === 'local' || (!isExternalValue(m.value) && m.kind !== 'external')) && m.localAvailable === false).length;
+  const localAvailableCount = media.filter((m) => (m.kind === 'local' || (!isExternalValue(m.value) && m.kind !== 'external')) && m.localAvailable === true).length;
+  const needsManualReview = media.filter((m) => m.requiresManualReview === true).length;
 
   return {
     version: 1,
@@ -452,12 +458,15 @@ export function buildMappingReport(input: {
     diagnosticClasses: classes,
     media: {
       totalReferences: media.length,
-      local,
+      localAvailable: localAvailableCount,
+      missingLocal,
       external,
-      missingOrInvalid,
+      needsManualReview,
       requiresUploadManifest: media.length,
       notes: [
         'No R2 uploads performed. No remote media hashing/asset creation.',
+        'Categories are mutually exclusive by source value: localAvailable + missingLocal + external = totalReferences.',
+        'External URLs are not counted as missing local files.',
         'Local paths and external URLs preserved as source references.',
         'Future write-mode stage must upload assets, capture returned media IDs/storage keys, then map featured_image/avatar/seo.image appropriately.',
       ],
@@ -470,11 +479,31 @@ export function buildMappingReport(input: {
       unlinked: input.importReport.totals.translationCandidatesUnverified,
       rule: 'No auto-linking. translationOf set only with verified source-target content ID equivalence evidence.',
     },
-    routesAndSlugs: {
-      preserved: true,
-      rule: 'Preserve source locale-prefixed slugs/routes. Destination uses leaf slug + separate locale; full route preserved in record. No public Astro route changes.',
-      collisionCount: 0,
-    },
+    routesAndSlugs: (() => {
+      const groups = new Map<string, { sourcePaths: string[]; sourceIds: string[] }>();
+      let evaluated = true;
+      for (const r of input.importPlan.records) {
+        if (r.eligibility !== 'eligible') continue; // excluded/unsupported not planned for import
+        const p: any = r.payload;
+        const collection = r.mapping.targetCollection || r.contentType;
+        const locale = p?.locale ?? (r.contentType === 'author' ? 'n/a' : undefined);
+        const slug = p?.slug;
+        if (!collection || !locale || !slug) { evaluated = false; continue; }
+        const key = `${collection}|${locale}|${slug}`;
+        const g = groups.get(key) || { sourcePaths: [], sourceIds: [] };
+        g.sourcePaths.push(r.sourcePath);
+        g.sourceIds.push(r.sourceId);
+        groups.set(key, g);
+      }
+      const collisions = [...groups.entries()].filter(([, g]) => g.sourceIds.length > 1).map(([key, g]) => ({ key, sourcePaths: g.sourcePaths.sort(), sourceIds: g.sourceIds.sort() })).sort((a,b)=>a.key.localeCompare(b.key));
+      return {
+        preserved: true,
+        rule: 'Preserve source locale-prefixed slugs/routes. Destination uses leaf slug + separate locale; full route preserved in record. No public Astro route changes.',
+        collisionCount: evaluated ? collisions.length : null,
+        collisions,
+        evaluated,
+      };
+    })(),
     authors: {
       rule: 'Author profiles map to byline-profile payloads only. No user account creation. No guest-status inference. No missing author invention.',
       unresolvedCount: byCategory['author'] || 0,
@@ -513,9 +542,10 @@ export function renderMappingReportMd(report: MappingReport): string {
   lines.push('');
   lines.push('## Media', '');
   lines.push(`- total references: ${report.media.totalReferences}`);
-  lines.push(`- local: ${report.media.local}`);
-  lines.push(`- external: ${report.media.external}`);
-  lines.push(`- missing/needs review: ${report.media.missingOrInvalid}`);
+  lines.push(`- local available: ${report.media.localAvailable}`);
+  lines.push(`- missing local: ${report.media.missingLocal}`);
+  lines.push(`- external URLs: ${report.media.external}`);
+  lines.push(`- needs manual review: ${report.media.needsManualReview}`);
   for (const n of report.media.notes) lines.push(`- ${n}`);
   lines.push('');
   lines.push('## Localization / routes / authors / taxonomies', '');

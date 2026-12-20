@@ -518,6 +518,12 @@ describe('import adapter (Stage 3B)', () => {
     expect(mapping.localization.verifiedLinks).toBe(0);
     expect(mapping.localization.unlinked).toBe(22);
     expect(mapping.media.totalReferences).toBe(89);
+    expect(mapping.media.external).toBe(89);
+    expect(mapping.media.localAvailable).toBe(0);
+    expect(mapping.media.missingLocal).toBe(0);
+    expect(mapping.media.external + mapping.media.localAvailable + mapping.media.missingLocal).toBe(mapping.media.totalReferences);
+    expect(mapping.routesAndSlugs.evaluated).toBe(true);
+    expect(mapping.routesAndSlugs.collisionCount).toBe(0);
     // key categories present
     const cats = new Set(mapping.diagnosticClasses.map((c) => c.category));
     for (const c of [
@@ -541,4 +547,71 @@ describe('import adapter (Stage 3B)', () => {
     expect(j.stage).toBe('3c-schema-mapping');
     expect(m).toContain('Diagnostic classes');
   }, 120000);
+
+  it('classifies media refs as local/external/missing without overlap', async () => {
+    const rootDir = process.cwd();
+    // existing local file in repo
+    const existing = 'public/favicon.svg';
+    const missing = '/images/nope-does-not-exist.png';
+    const external = 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?q=80&w=256';
+    const fakeSource: any = { kind: 'blog', relativePath: 'src/content/blog/en/x.mdx' };
+    const normalized: any = {
+      contentType: 'post', locale: 'en', slug: 'en/blog/x', sourcePath: fakeSource.relativePath,
+      heroImage: existing, heroImageAlt: 'a', intermediateNodes: [],
+    };
+    const normalized2: any = { ...normalized, sourcePath: 'src/content/blog/en/y.mdx', heroImage: missing };
+    const normalized3: any = { ...normalized, sourcePath: 'src/content/blog/en/z.mdx', heroImage: external };
+    const refs = collectMedia([
+      { source: fakeSource, normalized },
+      { source: { ...fakeSource, relativePath: 'src/content/blog/en/y.mdx' }, normalized: normalized2 },
+      { source: { ...fakeSource, relativePath: 'src/content/blog/en/z.mdx' }, normalized: normalized3 },
+    ] as any, rootDir);
+    expect(refs).toHaveLength(3);
+    const byVal = new Map(refs.map((r: any) => [r.value, r]));
+    expect(byVal.get(existing).kind).toBe('local');
+    expect(byVal.get(existing).localAvailable).toBe(true);
+    expect(byVal.get(existing).missingLocal).toBe(false);
+    expect(byVal.get(missing).kind).toBe('local');
+    expect(byVal.get(missing).localAvailable).toBe(false);
+    expect(byVal.get(missing).missingLocal).toBe(true);
+    expect(byVal.get(external).kind).toBe('external');
+    expect(byVal.get(external).missingLocal).toBe(false);
+    // external URL not counted as missing local file
+    expect(byVal.get(external).localAvailable).toBe(false);
+
+    const mapping = buildMappingReport({
+      importReport: { totals: { unresolvedFields: 0, eligible: 0, excluded: 0, eligibleReady: 0, translationCandidatesUnverified: 0 }, diagnostics: [], records: [] } as any,
+      importPlan: { records: [] } as any,
+      stage3aReport: { media: refs },
+    });
+    expect(mapping.media.totalReferences).toBe(3);
+    expect(mapping.media.localAvailable).toBe(1);
+    expect(mapping.media.missingLocal).toBe(1);
+    expect(mapping.media.external).toBe(1);
+    expect(mapping.media.localAvailable + mapping.media.missingLocal + mapping.media.external).toBe(3);
+  });
+
+  it('detects destination slug collisions and no-collision case', async () => {
+    const plan: any = {
+      records: [
+        { sourceId: 'a', sourcePath: 'a.mdx', contentType: 'post', eligibility: 'eligible', mapping: { targetCollection: 'posts' }, payload: { slug: 'same', locale: 'en' } },
+        { sourceId: 'b', sourcePath: 'b.mdx', contentType: 'post', eligibility: 'eligible', mapping: { targetCollection: 'posts' }, payload: { slug: 'same', locale: 'en' } },
+        { sourceId: 'c', sourcePath: 'c.mdx', contentType: 'post', eligibility: 'eligible', mapping: { targetCollection: 'posts' }, payload: { slug: 'other', locale: 'en' } },
+      ],
+    };
+    const report: any = { totals: { unresolvedFields: 0, eligible: 3, excluded: 0, eligibleReady: 0, translationCandidatesUnverified: 0 }, diagnostics: [], records: [] };
+    const mapping = buildMappingReport({ importReport: report, importPlan: plan, stage3aReport: { media: [] } });
+    expect(mapping.routesAndSlugs.evaluated).toBe(true);
+    expect(mapping.routesAndSlugs.collisionCount).toBe(1);
+    expect(mapping.routesAndSlugs.collisions[0].key).toBe('posts|en|same');
+    expect(mapping.routesAndSlugs.collisions[0].sourceIds).toEqual(['a','b']);
+
+    const noCollision = buildMappingReport({
+      importReport: report,
+      importPlan: { records: [plan.records[0], plan.records[2]] } as any,
+      stage3aReport: { media: [] },
+    });
+    expect(noCollision.routesAndSlugs.collisionCount).toBe(0);
+    expect(noCollision.routesAndSlugs.collisions).toEqual([]);
+  });
 });

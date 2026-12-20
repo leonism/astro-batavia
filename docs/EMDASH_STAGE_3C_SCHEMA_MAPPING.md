@@ -58,9 +58,11 @@ Baseline Stage 3B unresolved diagnostics: **814** (0 errors, 814 warnings). Afte
 
 ## Media
 
-- 89 media references inventoried (Stage 3A report): external/local references preserved with source path/field/availability flags.
+- 89 media references inventoried (Stage 3A report).
+- Corrected classification (mutually exclusive): external URLs 89, local available 0, missing local 0, needs manual review 89.
+- External URLs are not counted as missing local files. Missing-local means local path reference whose file is absent.
 - No R2 upload, no hashing against remote, no asset creation.
-- Future write stage: build upload manifest, upload, capture media IDs/storage keys, map `featured_image`/`avatarMediaId`/`seo.image` with verified shape.
+- Future write stage: build upload manifest, upload/capture IDs or storage keys, map `featured_image`/`avatarMediaId`/`seo.image` with verified shape.
 
 ## Taxonomy
 
@@ -71,6 +73,7 @@ Baseline Stage 3B unresolved diagnostics: **814** (0 errors, 814 warnings). Afte
 
 - Supported locales: `en`, `es`, `ja`.
 - Source locale-prefixed slugs/routes preserved. Destination slug is leaf; locale separate.
+- Destination collision detection: evaluated over eligible records by `collection|locale|slug` (authors use `author|n/a|slug`). Current result: evaluated=true, collisionCount=0, collisions=[].
 - 22 translation candidates remain unlinked (`translationOf` never auto-set). No similarity-based linking.
 
 ## Author mapping

@@ -113,10 +113,12 @@ function mediaRef(
   altText: string | undefined,
   rootDir: string,
 ): MediaReference {
-  const local = isLocalPath(value);
-  const localAvailable = local
+  const external = isExternalUrl(value);
+  const kind: 'local' | 'external' = external ? 'external' : 'local';
+  const localAvailable = kind === 'local'
     ? fs.existsSync(path.resolve(rootDir, value.replace(/^\//, '')))
     : false;
+  const missingLocal = kind === 'local' && !localAvailable;
   const ext = value.split('?')[0]?.split('#')[0]?.split('.').pop()?.toLowerCase();
   return {
     sourcePath: source.relativePath,
@@ -125,14 +127,16 @@ function mediaRef(
     field,
     value,
     altText,
+    kind,
+    missingLocal,
     localAvailable,
-    mediaType: ext,
-    requiresManualReview: !local || !localAvailable,
+    mediaType: ext && ext !== value.toLowerCase() ? ext : undefined,
+    requiresManualReview: missingLocal || kind === 'external',
   };
 }
 
-function isLocalPath(v: string): boolean {
-  return v.startsWith('/') || v.startsWith('./') || v.startsWith('../');
+function isExternalUrl(v: string): boolean {
+  return /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(v) || v.startsWith('//') || /^(mailto|data|tel):/i.test(v);
 }
 
 export function buildTranslationCandidates(posts: NormalizedPost[]): TranslationCandidate[] {
