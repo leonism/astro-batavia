@@ -79,6 +79,8 @@ export interface ImportReport {
   totals: {
     discovered: number;
     eligible: number;
+    eligibleWithUnresolved: number;
+    eligibleReady: number;
     excluded: number;
     unsupported: number;
     postsEligible: number;
@@ -93,6 +95,10 @@ export interface ImportReport {
     sourceId: string;
     contentType: 'post' | 'author';
     eligibility: PlannedRecord['eligibility'];
+    hasUnresolved: boolean;
+    requiresExternalResolution: boolean;
+    /** Always false in offline Stage 3B.1: no remote identity/media/translation resolution performed. */
+    importReady: boolean;
     reason?: string;
     idempotencyKey: string;
   }>;

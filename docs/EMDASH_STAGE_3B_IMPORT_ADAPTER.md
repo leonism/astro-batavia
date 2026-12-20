@@ -1,94 +1,78 @@
-# EmDash Migration Stage 3B: Offline Import Adapter
+# EmDash Stage 3B — Offline Import Adapter / Plan (Dry-Run)
 
-- Branch: `codex/emdash-stage-3b-import-adapter`
-- PR: (this PR)
-- Date: 2026-04-04
-- Status: offline dry-run adapter only (no remote import, no media upload, no Cloudflare changes)
+Date: 2026-12-20
+Branch: `codex/emdash-stage-3b-import-adapter`
+PR: https://github.com/leonism/astro-batavia/pull/133 (open, unmerged)
 
-## Verified EmDash contract (evidence)
+## Scope (offline only)
 
-Verified against EmDash `1.8.0` (pinned by PR #130 PoC: `emdash@1.8.0`, `@emdash-cms/cloudflare@1.8.0` in `origin/codex/emdash-stage-1-poc:package.json`).
+- Reads Stage 3A normalized records + manifest (`buildManifest`/normalization output).
+- Emits deterministic EmDash import plan + report. No remote EmDash calls, no R2/media upload, no Cloudflare.
+- No PR #130/#131 changes. No production Astro routes/config changes.
 
-- Content API shape (`_emdash/api/content/{collection}`) and schemas: `contentCreateBody`, `contentUpdateBody`, `contentItemSchema` in `emdash@1.8.0` package (`dist/astro/routes/api/openapi.json.mjs`, `dist/entry-lock-BIH1AI48.mjs`).
-  - `contentCreateBody`: `data` (record), optional `slug`, `status` (`draft` only), `bylines` (`bylineId`), `locale`, `translationOf`, `seo`, `taxonomies`, `references`, `publishedAt`, `createdAt`, `migrateBlocks`, `replaceBlocks`.
-  - `seo`: `title?`, `description?`, `image?` (URL or `/_emdash/api/media/file/<storageKey>`, not media ID), `canonical?`, `noIndex?`.
-  - `bylines`: requires `bylineId` (no name-based create/resolve in content create payload).
-- Default seed collection (`dist/default-D-CbWGBh.mjs`): `posts` fields `title` (string, required), `featured_image` (image), `content` (portableText), `excerpt` (text); taxonomies `category` (hierarchical), `tag` (non-hierarchical).
-- Byline create schema (`bylineCreateBody`): `slug`, `displayName`, optional `bio/avatarMediaId/websiteUrl/userId/isGuest/locale/translationOf/customFields`.
+## Verified EmDash 1.8.0 contract evidence
 
-Unverified / not assumed: remote write auth flow, media upload ID shape for `featured_image` field, byline ID resolution by name, translationOf target ID mapping, code-block portable text schema, term auto-creation behavior.
+- PoC pin (unchanged): `emdash@1.8.0`, `@emdash-cms/cloudflare@1.8.0` (`origin/codex/emdash-stage-1-poc:package.json`).
+- `contentCreateBody` (verified): `data` required object; optional `slug? string(min1,max200,trim)`, `status? draft|published|scheduled|archived`, `locale?`, `seo? {title,description,image,canonical,noIndex}`, `taxonomies? Record<string,string[]>` (term slugs, resolved in locale), `bylines?`, `references?`, `publishedAt?/createdAt?` datetime, `translationOf?` (NOT auto-set). Source: `emdash@1.8.0` `dist/astro/routes/api/openapi.json.mjs` + `dist/entry-lock-BIH1AI48.mjs`.
+- `bylineCreateBody` (verified): `slug` required `^[a-z][a-z0-9-]*$`, `displayName` required, optional `bio/avatarMediaId/websiteUrl/isGuest/locale`. Source: same package.
+- Default seeded posts collection (verified): `title` string required, `featured_image` image, `content` portableText, `excerpt` text; taxonomies `category`, `tag` (`type: select`). Source: `dist/default-D-CbWGBh.mjs`.
 
-## What this stage does
+## Mappings (verified / conservative)
 
-- Reads Stage 3A normalized output (deterministic re-run of Stage 3A pipeline) and manifest status.
-- Converts eligible records into verified EmDash-compatible **offline** payloads.
-- Excludes all blocked/invalid Stage 3A records from import readiness.
-- Preserves source-to-destination mapping and stable idempotency keys.
-- Emits `import-plan.json`, `import-report.json`, `import-report.md`.
-- No network calls. No remote EmDash writes. No R2/media uploads.
+| Source                            | Destination                                                         | Status                                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| post `title`                      | `data.title`                                                        | verified                                                                                                          |
+| post portable text                | `data.content` (Portable Text blocks)                               | verified shape; code-block docs excluded by Stage 3A                                                              |
+| post `description`                | `data.excerpt` + `seo.description`                                  | verified fields                                                                                                   |
+| post source slug `en/blog/<leaf>` | `slug=<leaf>`, `locale=en`; full source slug + route hint preserved | conservative (avoids locale/prefix duplication); route strategy must be confirmed before write mode               |
+| `pubDate`                         | `publishedAt`/`createdAt` (ISO)                                     | mapped; write-mode auth/permission implications unresolved                                                        |
+| `draft`                           | `status:'draft'` always (offline safe)                              | conservative                                                                                                      |
+| categories/tags                   | **not emitted** as `taxonomies`                                     | source values preserved + unresolved warning; EmDash expects term slugs resolved in locale; no term create/lookup |
+| `authorRef`                       | preserved only                                                      | unresolved (no byline ID resolution)                                                                              |
+| `heroImage`/alt                   | preserved only                                                      | unresolved (no media upload/ID mapping)                                                                           |
+| unknown frontmatter/extra fields  | preserved in plan record                                            | unresolved                                                                                                        |
+| author profile                    | byline create payload (`slug,displayName,bio,isGuest,locale`)       | slug validated against EmDash pattern; avatar/social/role/body unresolved                                         |
 
-## Field mapping (verified)
+## Eligibility semantics
 
-Posts (`targetCollection: posts`, `targetKind: content`):
+- `eligible` = payload structurally valid against verified EmDash contract (offline). **Not** the same as remote-import-ready.
+- `eligibleWithUnresolved` = eligible but has unresolved fields requiring manual/external resolution.
+- `eligibleReady` = eligible with no unresolved fields (none expected until media/byline/taxonomy/slug-route resolution exists).
+- `importReady` = `false` for all records in Stage 3B.1 (offline; no remote IDs/resolution).
+- `excluded` = Stage 3A blocked/invalid, or invalid required mapping (e.g. non-conforming byline slug).
+- `unsupported` = unknown content type.
 
-- `data.title` <- post title
-- `data.content` <- `verifiedPortableText` only (no intermediate nodes)
-- `data.excerpt` <- description
-- `slug` <- source slug
-- `locale` <- locale
-- `status` <- `draft` (safe default; publish is separate endpoint)
-- `publishedAt`/`createdAt` <- `pubDate` when present
-- `seo.description` <- description
-- `seo.canonical` <- `seo.canonicalURL`
-- `seo.noIndex` <- true when robots contains `noindex`
-- `taxonomies.category/tag` <- categories/tags
+## Unresolved-field reporting
 
-Authors (`targetKind: byline-profile`, offline byline payload only):
+- All record-level unresolved warnings/errors are included in `import-report.json.diagnostics` (deduped, deterministic sort).
+- Each diagnostic includes source path/locale/slug/construct/severity/reason/remediation.
+- Report totals include `unresolvedFields`, `eligibleWithUnresolved`, `eligibleReady`, diagnostic counts.
 
-- `slug`, `displayName`, `bio`, `isGuest:true`, `locale?`
-- No auth user creation.
+## Limitations / unresolved
 
-## Explicitly not mapped / preserved as unresolved
+- 6 Stage 3A blocked docs (code-block PT schema unverified) remain excluded.
+- No byline ID resolution / no byline create call.
+- No media upload / no featured_image ID mapping.
+- No taxonomy term resolution/creation; source labels preserved, not sent.
+- No translation linking (`translationOf` never set); 22 candidates reported unverified.
+- Slug mapping uses leaf slug + separate locale; destination route/prefix strategy must be confirmed against real EmDash project before write mode.
+- Date fields mapped as provided; write-mode permissions for `createdAt`/`publishedAt` need verified EmDash auth context.
 
-- `authorRef` (name) -> no bylineId resolution (no remote lookup/create). Preserved.
-- `heroImage` / `featured_image` -> no media upload/ID mapping. Preserved.
-- `seo.image` local path -> not mapped (schema requires URL or `/_emdash/api/media/file/<storageKey>`).
-- `translationOf` -> never auto-set (candidates unverified).
-- `comment`, `readingTime`, `keywords`, `faqs`, `review`, license/credit fields, `authorImage/authorURL/editDate`, unknown frontmatter -> preserved in record, no invented EmDash field.
-- Blocked docs (6) -> excluded (including 9 unverified code-block diagnostics).
-- Media refs (89) -> inventoried by Stage 3A only; not uploaded.
+## Future write-mode prerequisites (not done)
 
-## Idempotency / safety
+- Verified EmDash auth + target project/environment.
+- Idempotent remote lookup/create for bylines, media, taxonomy terms.
+- Media upload -> media ID map; featured_image mapping.
+- Confirm slug/locale/route behavior on real EmDash instance.
+- Translation group linking only after verified target IDs.
+- Resumable checkpoints + per-record remote audit log; dry-run then explicit apply.
 
-- Idempotency key: `sha256(adapter + sourceId + sourceHash)` (stable).
-- Source-to-destination mapping records sourceId/sourcePath/sourceHash/target/plannedRecordId/idempotencyKey.
-- Duplicate idempotency key => error diagnostic.
-- Dry-run only; no write mode.
-- Future write-mode prerequisites (not implemented): verified EmDash auth/token, byline ID resolution table, media upload + image field mapping, term creation policy, translation verification, create-vs-update conflict policy, resumable checkpoint/audit log.
-
-## Run
+## Dry-run
 
 ```bash
+export PATH="/Users/gerryleonugroho/.nvm/versions/node/v24.14.1/bin:$PATH"
+npm run emdash:migrate:dry-run -- --root . --out .emdash/migration-dry-run
 npm run emdash:import-plan:dry-run -- --root . --out .emdash/import-plan-dry-run
 ```
 
-## Fresh dry-run counts (actual)
-
-- Discovered: 89
-- Eligible: 83
-- Excluded: 6
-- Unsupported: 0
-- Posts eligible: 60
-- Authors eligible: 23
-- Blocked by Stage 3A: 6
-- Unresolved field warnings: 551
-- Translation candidates (unverified, not linked): 22
-- Exit: 0 (no invariant errors; exclusions are reported)
-
-## Known limitations
-
-- No remote EmDash connectivity/writes.
-- No byline resolution/creation.
-- No media upload or featured_image ID mapping.
-- No translation linking.
-- 6 blocked code-block docs remain excluded until EmDash code-block schema is verified and mapped.
+Outputs: `import-plan.json`, `import-report.json`, `import-report.md`.

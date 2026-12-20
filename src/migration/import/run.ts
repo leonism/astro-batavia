@@ -10,7 +10,7 @@ import {
 } from '../analyze.js';
 import type { NormalizedAuthor, NormalizedPost } from '../types.js';
 import { stableStringify } from '../utils.js';
-import { assertPayloadInvariants, buildImportPlan } from './adapter.js';
+import { buildImportPlan } from './adapter.js';
 
 export interface ImportRunOptions {
   rootDir: string;
@@ -77,8 +77,6 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     authors,
     reportTranslationCandidatesCount: translationCandidates.length,
   });
-  const invariantDiagnostics = assertPayloadInvariants(plan);
-  report.diagnostics.push(...invariantDiagnostics);
 
   await fs.mkdir(opts.outDir, { recursive: true });
   await fs.writeFile(
@@ -107,13 +105,17 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
 
 function renderImportReport(report: any, plan: any): string {
   const t = report.totals;
+  const err = report.diagnostics.filter((d: any) => d.severity === 'error').length;
+  const warn = report.diagnostics.filter((d: any) => d.severity === 'warning').length;
   return [
     '# EmDash Import Plan Dry-Run Report',
     '',
     '## Totals',
     '',
     `- Discovered: ${t.discovered}`,
-    `- Eligible: ${t.eligible}`,
+    `- Eligible (structurally valid payload): ${t.eligible}`,
+    `- Eligible with unresolved fields: ${t.eligibleWithUnresolved}`,
+    `- Eligible ready (no unresolved): ${t.eligibleReady}`,
     `- Excluded: ${t.excluded}`,
     `- Unsupported: ${t.unsupported}`,
     `- Posts eligible: ${t.postsEligible}`,
@@ -121,6 +123,14 @@ function renderImportReport(report: any, plan: any): string {
     `- Blocked by Stage 3A: ${t.blockedBySource}`,
     `- Unresolved field warnings: ${t.unresolvedFields}`,
     `- Translation candidates (unverified, not linked): ${t.translationCandidatesUnverified}`,
+    `- Diagnostics: ${report.diagnostics.length} (errors: ${err}, warnings: ${warn})`,
+    '',
+    '## Eligibility semantics',
+    '',
+    '- `eligible` = payload structurally valid for verified EmDash contract (offline).',
+    '- `eligibleWithUnresolved` = eligible but needs manual/external resolution (media IDs, byline IDs, taxonomy term slugs, slug/route verification, translation linking).',
+    '- `importReady` is false for all records in this offline stage; no remote writes performed.',
+    '- `excluded` = blocked/invalid in Stage 3A or invalid required mapping (e.g. byline slug).',
     '',
     '## Safety',
     '',

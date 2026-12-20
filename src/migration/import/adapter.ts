@@ -113,34 +113,6 @@ export function buildImportPlan(input: {
   records.sort((a, b) => (a.sourcePath + a.sourceId).localeCompare(b.sourcePath + b.sourceId));
   const plan: ImportPlan = { version: 1, generatedAt: 'deterministic', target: TARGET, records };
 
-  const report: ImportReport = {
-    totals: {
-      discovered: records.length,
-      eligible: records.filter((r) => r.eligibility === 'eligible').length,
-      excluded: records.filter((r) => r.eligibility === 'excluded').length,
-      unsupported: records.filter((r) => r.eligibility === 'unsupported').length,
-      postsEligible: records.filter((r) => r.eligibility === 'eligible' && r.contentType === 'post')
-        .length,
-      authorsEligible: records.filter(
-        (r) => r.eligibility === 'eligible' && r.contentType === 'author',
-      ).length,
-      blockedBySource: input.manifest.entries.filter(
-        (e) => e.validationStatus === 'invalid' || e.conversionStatus === 'blocked',
-      ).length,
-      unresolvedFields: records.reduce((n, r) => n + r.unresolved.length, 0),
-      translationCandidatesUnverified: input.reportTranslationCandidatesCount,
-    },
-    diagnostics,
-    records: records.map((r) => ({
-      sourcePath: r.sourcePath,
-      sourceId: r.sourceId,
-      contentType: r.contentType,
-      eligibility: r.eligibility,
-      reason: r.reason,
-      idempotencyKey: r.idempotency.key,
-    })),
-  };
-
   // determinism guard: duplicate idempotency keys
   const seen = new Map<string, string>();
   for (const r of records) {
@@ -160,6 +132,76 @@ export function buildImportPlan(input: {
     }
     seen.set(r.idempotency.key, r.sourceId);
   }
+  diagnostics.push(...assertPayloadInvariants(plan));
+
+  const reportDiagnostics: Diagnostic[] = [];
+  const seenDiag = new Set<string>();
+  for (const d of [...diagnostics, ...records.flatMap((r) => r.unresolved)]) {
+    const k = JSON.stringify([
+      d.sourcePath,
+      d.locale,
+      d.slug,
+      d.construct,
+      d.severity,
+      d.reason,
+      d.remediation,
+    ]);
+    if (seenDiag.has(k)) continue;
+    seenDiag.add(k);
+    reportDiagnostics.push(d);
+  }
+  reportDiagnostics.sort((a, b) =>
+    (a.sourcePath + a.construct + a.reason + a.severity).localeCompare(
+      b.sourcePath + b.construct + b.reason + b.severity,
+    ),
+  );
+
+  const eligible = records.filter((r) => r.eligibility === 'eligible');
+  const eligibleWithUnresolved = eligible.filter((r) => r.unresolved.length > 0).length;
+  const report: ImportReport = {
+    totals: {
+      discovered: records.length,
+      eligible: eligible.length,
+      eligibleWithUnresolved,
+      eligibleReady: eligible.length - eligibleWithUnresolved,
+      excluded: records.filter((r) => r.eligibility === 'excluded').length,
+      unsupported: records.filter((r) => r.eligibility === 'unsupported').length,
+      postsEligible: eligible.filter((r) => r.contentType === 'post').length,
+      authorsEligible: eligible.filter((r) => r.contentType === 'author').length,
+      blockedBySource: input.manifest.entries.filter(
+        (e) => e.validationStatus === 'invalid' || e.conversionStatus === 'blocked',
+      ).length,
+      unresolvedFields: records.reduce((n, r) => n + r.unresolved.length, 0),
+      translationCandidatesUnverified: input.reportTranslationCandidatesCount,
+    },
+    diagnostics: reportDiagnostics,
+    records: records.map((r) => {
+      const hasUnresolved = r.unresolved.length > 0;
+      const requiresExternalResolution = r.unresolved.some((d) =>
+        [
+          'authorRef',
+          'heroImage',
+          'heroImageAlt',
+          'taxonomy-category',
+          'taxonomy-tag',
+          'byline-avatar-media',
+          'slug-mapping',
+          'translation-candidates-unverified',
+        ].includes(d.construct),
+      );
+      return {
+        sourcePath: r.sourcePath,
+        sourceId: r.sourceId,
+        contentType: r.contentType,
+        eligibility: r.eligibility,
+        hasUnresolved,
+        requiresExternalResolution,
+        importReady: false, // offline plan only; write mode requires verified remote resolution
+        reason: r.reason,
+        idempotencyKey: r.idempotency.key,
+      };
+    }),
+  };
 
   return { plan, report };
 }
@@ -272,9 +314,48 @@ function adaptPost(
   if (post.seo?.robots && /noindex/i.test(post.seo.robots)) seo.noIndex = true;
   // seo.image intentionally not mapped from local path
 
-  const taxonomies: Record<string, string[]> = {};
-  if (post.categories.length) taxonomies.category = [...post.categories];
-  if (post.tags.length) taxonomies.tag = [...post.tags];
+  // Slug mapping: source slug is locale-prefixed route path (e.g. en/blog/foo).
+  // EmDash content has separate locale field and collection path; sending full path would duplicate locale/prefix.
+  // Use leaf slug as destination slug; preserve original full slug and route mapping.
+  const sourceSlugFull = post.slug;
+  const leafSlug = sourceSlugFull.split('/').pop() || sourceSlugFull;
+  unresolved.push(
+    diag(
+      post.sourcePath,
+      post.locale,
+      post.slug,
+      'slug-mapping',
+      'warning',
+      `Source slug "${sourceSlugFull}" mapped to EmDash leaf slug "${leafSlug}"; locale kept separate. Verify against target EmDash routing.`,
+      'Confirm destination slug/locale/route strategy before write mode.',
+    ),
+  );
+
+  // Taxonomy mapping: EmDash expects termSlug values resolved in locale. Source values may be labels; no term creation/lookup.
+  if (post.categories.length > 0)
+    unresolved.push(
+      diag(
+        post.sourcePath,
+        post.locale,
+        post.slug,
+        'taxonomy-category',
+        'warning',
+        `Categories preserved but not auto-mapped (EmDash expects termSlug; source values may be labels): ${post.categories.join(', ')}`,
+        'Resolve/create category terms in EmDash and map termSlugs explicitly.',
+      ),
+    );
+  if (post.tags.length > 0)
+    unresolved.push(
+      diag(
+        post.sourcePath,
+        post.locale,
+        post.slug,
+        'taxonomy-tag',
+        'warning',
+        `Tags preserved but not auto-mapped (EmDash expects termSlug; source values may be labels): ${post.tags.join(', ')}`,
+        'Resolve/create tag terms in EmDash and map termSlugs explicitly.',
+      ),
+    );
 
   const payload: EmDashPostCreatePayload = {
     data: {
@@ -283,11 +364,11 @@ function adaptPost(
       excerpt: post.description ?? '',
       // featured_image omitted: no verified media ID mapping
     },
-    slug: post.slug,
+    slug: leafSlug,
     status: 'draft',
     locale: post.locale,
     ...(Object.keys(seo).length ? { seo } : {}),
-    ...(Object.keys(taxonomies).length ? { taxonomies } : {}),
+    // taxonomies omitted: termSlug mapping not verified; source values preserved
     ...(post.pubDate ? { publishedAt: post.pubDate } : {}),
     ...(post.pubDate ? { createdAt: post.pubDate } : {}),
   };
@@ -315,6 +396,9 @@ function adaptPost(
     payload,
     unresolved,
     preserved: {
+      sourceSlugFull: sourceSlugFull,
+      destinationSlugLeaf: leafSlug,
+      sourcePublicRouteHint: `/${sourceSlugFull}`,
       authorRef: post.authorRef,
       heroImage: post.heroImage,
       heroImageAlt: post.heroImageAlt,
@@ -334,6 +418,8 @@ function adaptPost(
       authorImage: post.authorImage,
       authorURL: post.authorURL,
       editDate: post.editDate,
+      categoriesSource: post.categories,
+      tagsSource: post.tags,
     },
   };
 }
@@ -407,6 +493,22 @@ function adaptAuthor(
       ),
     );
 
+  const BYLINE_SLUG = /^[a-z][a-z0-9-]*$/;
+  const slugValid = BYLINE_SLUG.test(author.slug);
+  if (!slugValid) {
+    unresolved.push(
+      diag(
+        author.sourcePath,
+        author.locale,
+        author.slug,
+        'byline-slug',
+        'error',
+        `Author slug "${author.slug}" does not match EmDash byline slug pattern ^[a-z][a-z0-9-]*$`,
+        'Normalize slug to EmDash-safe byline slug before import.',
+      ),
+    );
+  }
+
   const payload: EmDashBylineCreatePayload = {
     slug: author.slug,
     displayName: author.name,
@@ -416,14 +518,19 @@ function adaptAuthor(
   };
 
   diagnostics.push(...unresolved.filter((d) => d.severity === 'error'));
-  const excluded =
+  const hasIntermediate =
     author.bioIntermediateNodes.length > 0 || author.bodyIntermediateNodes.length > 0;
+  const excluded = hasIntermediate || !slugValid;
   return {
     sourceId: author.sourceId,
     sourcePath: author.sourcePath,
     contentType: 'author',
     eligibility: excluded ? 'excluded' : 'eligible',
-    reason: excluded ? 'has-intermediate-nodes' : undefined,
+    reason: !slugValid
+      ? 'invalid-byline-slug'
+      : hasIntermediate
+        ? 'has-intermediate-nodes'
+        : undefined,
     idempotency,
     mapping: {
       sourceId: author.sourceId,
@@ -475,7 +582,7 @@ function missingNormalized(
 ): PlannedRecord {
   return {
     ...base,
-    eligibility: 'unsupported',
+    eligibility: 'excluded',
     reason,
     idempotency,
     mapping: {
@@ -512,6 +619,8 @@ function diag(
 export function assertPayloadInvariants(plan: ImportPlan): Diagnostic[] {
   const out: Diagnostic[] = [];
   const seen = new Set<string>();
+  const seenSource = new Set<string>();
+  const BYLINE_SLUG = /^[a-z][a-z0-9-]*$/;
   for (const r of plan.records) {
     if (seen.has(r.idempotency.key))
       out.push(
@@ -526,6 +635,19 @@ export function assertPayloadInvariants(plan: ImportPlan): Diagnostic[] {
         ),
       );
     seen.add(r.idempotency.key);
+    if (seenSource.has(r.sourceId))
+      out.push(
+        diag(
+          r.sourcePath,
+          undefined,
+          undefined,
+          'duplicate-source-id',
+          'error',
+          `Duplicate sourceId ${r.sourceId}`,
+          'Fix source identity.',
+        ),
+      );
+    seenSource.add(r.sourceId);
 
     if (r.eligibility === 'eligible' && r.contentType === 'post') {
       const p = r.payload as EmDashPostCreatePayload;
@@ -553,6 +675,48 @@ export function assertPayloadInvariants(plan: ImportPlan): Diagnostic[] {
             'Map content.',
           ),
         );
+      else {
+        for (const [i, block] of (p.data.content as any[]).entries()) {
+          if (!block || typeof block !== 'object')
+            out.push(
+              diag(
+                r.sourcePath,
+                p.locale,
+                p.slug ?? undefined,
+                'payload-pt-block',
+                'error',
+                `Content block ${i} is not object`,
+                'Fix PT mapping.',
+              ),
+            );
+          else {
+            if (typeof block._type !== 'string' || !block._type)
+              out.push(
+                diag(
+                  r.sourcePath,
+                  p.locale,
+                  p.slug ?? undefined,
+                  'payload-pt-block',
+                  'error',
+                  `Content block ${i} missing _type`,
+                  'Fix PT mapping.',
+                ),
+              );
+            if (typeof block._key !== 'string' || !block._key)
+              out.push(
+                diag(
+                  r.sourcePath,
+                  p.locale,
+                  p.slug ?? undefined,
+                  'payload-pt-block',
+                  'error',
+                  `Content block ${i} missing _key`,
+                  'Fix PT mapping.',
+                ),
+              );
+          }
+        }
+      }
       if ((p as any).translationOf)
         out.push(
           diag(
@@ -565,6 +729,123 @@ export function assertPayloadInvariants(plan: ImportPlan): Diagnostic[] {
             'Remove translationOf.',
           ),
         );
+      if (!p?.locale || !['en', 'es', 'ja'].includes(p.locale))
+        out.push(
+          diag(
+            r.sourcePath,
+            p?.locale,
+            p?.slug ?? undefined,
+            'locale',
+            'error',
+            `Missing/unsupported locale value "${String(p?.locale)}"`,
+            'Map to supported locale.',
+          ),
+        );
+      if (p?.slug && /\//.test(p.slug))
+        out.push(
+          diag(
+            r.sourcePath,
+            p.locale,
+            p.slug,
+            'slug-format',
+            'warning',
+            `Destination slug contains '/' (source route path may have leaked): ${p.slug}`,
+            'Use leaf content slug; keep locale separate.',
+          ),
+        );
+      if (p?.data && (p.data as any).featured_image)
+        out.push(
+          diag(
+            r.sourcePath,
+            p.locale,
+            p.slug ?? undefined,
+            'featured-image-unverified',
+            'error',
+            'featured_image mapped without verified media ID/upload',
+            'Remove until media mapping verified.',
+          ),
+        );
+      if (p?.seo) {
+        if (p.seo.description != null && typeof p.seo.description !== 'string')
+          out.push(
+            diag(
+              r.sourcePath,
+              p.locale,
+              p.slug ?? undefined,
+              'seo-description',
+              'error',
+              'seo.description must be string',
+              'Fix mapping.',
+            ),
+          );
+        if (p.seo.canonical != null && typeof p.seo.canonical !== 'string')
+          out.push(
+            diag(
+              r.sourcePath,
+              p.locale,
+              p.slug ?? undefined,
+              'seo-canonical',
+              'error',
+              'seo.canonical must be string',
+              'Fix mapping.',
+            ),
+          );
+        if (p.seo.noIndex != null && typeof p.seo.noIndex !== 'boolean')
+          out.push(
+            diag(
+              r.sourcePath,
+              p.locale,
+              p.slug ?? undefined,
+              'seo-noIndex',
+              'error',
+              'seo.noIndex must be boolean',
+              'Fix mapping.',
+            ),
+          );
+      }
+      for (const df of ['publishedAt', 'createdAt'] as const) {
+        const v = (p as any)[df];
+        if (v != null && (typeof v !== 'string' || Number.isNaN(Date.parse(v))))
+          out.push(
+            diag(
+              r.sourcePath,
+              p.locale,
+              p.slug ?? undefined,
+              df,
+              'error',
+              `${df} is not valid ISO date string`,
+              'Normalize date.',
+            ),
+          );
+      }
+      const allowed = new Set([
+        'data',
+        'slug',
+        'status',
+        'locale',
+        'seo',
+        'taxonomies',
+        'publishedAt',
+        'createdAt',
+        'bylines',
+        'references',
+        'translationOf',
+        'migrateBlocks',
+        'replaceBlocks',
+      ]);
+      for (const k of Object.keys(p || {}))
+        if (!allowed.has(k))
+          out.push(
+            diag(
+              r.sourcePath,
+              p?.locale,
+              p?.slug ?? undefined,
+              'unsupported-payload-prop',
+              'error',
+              `Unsupported payload property: ${k}`,
+              'Remove or verify against EmDash schema.',
+            ),
+          );
     }
     if (r.eligibility === 'eligible' && r.contentType === 'author') {
       const p = r.payload as EmDashBylineCreatePayload;
@@ -580,9 +861,52 @@ export function assertPayloadInvariants(plan: ImportPlan): Diagnostic[] {
             'Map required fields.',
           ),
         );
-    }
-    if (r.eligibility === 'excluded' && r.reason === 'blocked-or-invalid-in-stage-3a') {
-      // good
+      if (p?.slug && !BYLINE_SLUG.test(p.slug))
+        out.push(
+          diag(
+            r.sourcePath,
+            undefined,
+            p.slug,
+            'byline-slug',
+            'error',
+            `Byline slug invalid for EmDash: ${p.slug}`,
+            'Normalize slug.',
+          ),
+        );
+      if (p?.locale && !['en', 'es', 'ja'].includes(p.locale))
+        out.push(
+          diag(
+            r.sourcePath,
+            p.locale,
+            p.slug,
+            'locale',
+            'error',
+            `Unsupported author locale "${p.locale}"`,
+            'Map to supported locale.',
+          ),
+        );
+      const allowed = new Set([
+        'slug',
+        'displayName',
+        'bio',
+        'avatarMediaId',
+        'websiteUrl',
+        'isGuest',
+        'locale',
+      ]);
+      for (const k of Object.keys(p || {}))
+        if (!allowed.has(k))
+          out.push(
+            diag(
+              r.sourcePath,
+              p?.locale,
+              p?.slug,
+              'unsupported-payload-prop',
+              'error',
+              `Unsupported byline payload property: ${k}`,
+              'Remove or verify against EmDash schema.',
+            ),
+          );
     }
   }
   return out;

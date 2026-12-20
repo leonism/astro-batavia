@@ -73,6 +73,9 @@ describe('import adapter (Stage 3B)', () => {
       expect(a.report.totals.excluded).toBe(6);
       expect(a.report.totals.postsEligible).toBe(60);
       expect(a.report.totals.authorsEligible).toBe(23);
+      expect(a.report.totals.eligibleWithUnresolved).toBe(83);
+      expect(a.report.totals.eligibleReady).toBe(0);
+      expect(a.report.totals.unsupported).toBe(0);
     },
   );
 
@@ -103,7 +106,7 @@ describe('import adapter (Stage 3B)', () => {
 
   it('maps valid post to verified EmDash-shaped payload and preserves key fields', async () => {
     const s = await loadStage3A();
-    const { plan } = buildImportPlan({
+    const { plan, report } = buildImportPlan({
       manifest: s.manifest,
       posts: s.posts,
       authors: s.authors,
@@ -115,18 +118,28 @@ describe('import adapter (Stage 3B)', () => {
     expect(rec).toBeTruthy();
     expect(rec!.eligibility).toBe('eligible');
     const p = rec!.payload as any;
-    expect(p.slug).toBe('en/blog/5g-technology-impact');
+    // slug mapping: leaf slug only; locale separate; full source route preserved
+    expect(p.slug).toBe('5g-technology-impact');
     expect(p.locale).toBe('en');
+    expect(rec!.preserved.sourceSlugFull).toBe('en/blog/5g-technology-impact');
+    expect(rec!.preserved.destinationSlugLeaf).toBe('5g-technology-impact');
+    expect(rec!.preserved.sourcePublicRouteHint).toBe('/en/blog/5g-technology-impact');
     expect(p.status).toBe('draft');
     expect(p.data.title).toBeTruthy();
     expect(Array.isArray(p.data.content)).toBe(true);
     expect(p.data.content.length).toBeGreaterThan(0);
     expect(p.data.excerpt).toBeTruthy();
-    expect(p.taxonomies.category.length).toBeGreaterThan(0);
-    expect(p.taxonomies.tag.length).toBeGreaterThan(0);
+    // taxonomies not auto-mapped (termSlug verification required); source preserved
+    expect(p.taxonomies).toBeUndefined();
+    const cats = (rec!.preserved.categoriesSource as unknown[]) || [];
+    const tags = (rec!.preserved.tagsSource as unknown[]) || [];
+    expect(cats.length).toBeGreaterThan(0);
+    expect(tags.length).toBeGreaterThan(0);
     expect(p.seo.description).toBeTruthy();
-    // no auto translation
     expect(p.translationOf).toBeUndefined();
+    const row: any = report.records.find((r: any) => r.sourceId === rec!.sourceId);
+    expect(row?.importReady).toBe(false);
+    expect(row?.hasUnresolved).toBe(true);
   });
 
   it('maps author profiles separately and preserves identity fields', async () => {
@@ -253,4 +266,208 @@ describe('import adapter (Stage 3B)', () => {
     expect(a.report.totals.discovered).toBe(89);
     expect(a.report.totals.eligible).toBe(83);
   }, 120000);
+
+  it('maps slug leaf for all three locales and never copies route prefix', async () => {
+    const s = await loadStage3A();
+    const { plan } = buildImportPlan({
+      manifest: s.manifest,
+      posts: s.posts,
+      authors: s.authors,
+      reportTranslationCandidatesCount: s.translationCandidates.length,
+    });
+    const cases = [
+      [
+        'src/content/blog/en/5g-technology-impact.mdx',
+        'en',
+        'en/blog/5g-technology-impact',
+        '5g-technology-impact',
+      ],
+      [
+        'src/content/blog/es/5g-technology-impact.mdx',
+        'es',
+        'es/blog/5g-technology-impact',
+        '5g-technology-impact',
+      ],
+      [
+        'src/content/blog/ja/5g-technology-impact.mdx',
+        'ja',
+        'ja/blog/5g-technology-impact',
+        '5g-technology-impact',
+      ],
+    ] as const;
+    for (const [sourcePath, locale, full, leaf] of cases) {
+      const rec = plan.records.find((r) => r.sourcePath === sourcePath)!;
+      const p = rec.payload as any;
+      expect(p.locale).toBe(locale);
+      expect(p.slug).toBe(leaf);
+      expect(p.slug).not.toContain('/');
+      expect(rec.preserved.sourceSlugFull).toBe(full);
+    }
+  });
+
+  it('does not silently accept taxonomy terms and keeps source values preserved', async () => {
+    const s = await loadStage3A();
+    const { plan, report } = buildImportPlan({
+      manifest: s.manifest,
+      posts: s.posts,
+      authors: s.authors,
+      reportTranslationCandidatesCount: s.translationCandidates.length,
+    });
+    const rec = plan.records.find(
+      (r) => r.sourcePath === 'src/content/blog/en/5g-technology-impact.mdx',
+    )!;
+    const p = rec.payload as any;
+    expect(p.taxonomies).toBeUndefined(); // no termSlug mapping verified
+    const cats = rec.preserved.categoriesSource as unknown[];
+    const tags = rec.preserved.tagsSource as unknown[];
+    expect(Array.isArray(cats)).toBe(true);
+    expect(cats.length).toBeGreaterThan(0);
+    expect(Array.isArray(tags)).toBe(true);
+    const warns = report.diagnostics.filter(
+      (d) =>
+        d.sourcePath === rec.sourcePath &&
+        (d.construct === 'taxonomy-category' || d.construct === 'taxonomy-tag'),
+    );
+    expect(warns.length).toBeGreaterThan(0);
+  });
+
+  it('report includes record-level warning diagnostics', async () => {
+    const s = await loadStage3A();
+    const { report } = buildImportPlan({
+      manifest: s.manifest,
+      posts: s.posts,
+      authors: s.authors,
+      reportTranslationCandidatesCount: s.translationCandidates.length,
+    });
+    // unresolved warnings from records are surfaced in report diagnostics
+    expect(
+      report.diagnostics.some((d) => d.construct === 'authorRef' && d.severity === 'warning'),
+    ).toBe(true);
+    expect(report.diagnostics.some((d) => d.construct === 'slug-mapping')).toBe(true);
+  });
+
+  it('marks missing normalized records excluded (never eligible)', async () => {
+    const s = await loadStage3A();
+    const manifest = JSON.parse(JSON.stringify(s.manifest));
+    // drop a normalized post to simulate missing normalized record
+    const posts = s.posts.filter(
+      (p) => p.sourcePath !== 'src/content/blog/en/5g-technology-impact.mdx',
+    );
+    const { plan, report } = buildImportPlan({
+      manifest,
+      posts,
+      authors: s.authors,
+      reportTranslationCandidatesCount: s.translationCandidates.length,
+    });
+    const rec = plan.records.find(
+      (r) => r.sourcePath === 'src/content/blog/en/5g-technology-impact.mdx',
+    )!;
+    expect(rec.eligibility).toBe('excluded');
+    expect(rec.reason).toBe('normalized-post-missing');
+    expect(
+      report.diagnostics.some((d) => d.construct === 'import-input' && d.severity === 'error'),
+    ).toBe(true);
+  });
+
+  it('detects duplicate idempotency collisions as blocking diagnostics', async () => {
+    const plan: any = {
+      version: 1,
+      generatedAt: 'deterministic',
+      target: { name: 'emdash', emdashVersion: '1.8.0', evidence: [] },
+      records: [
+        {
+          sourceId: 'post:en:a',
+          sourcePath: 'a.mdx',
+          contentType: 'post',
+          eligibility: 'eligible',
+          idempotency: {
+            key: 'same',
+            sourceId: 'post:en:a',
+            sourceHash: 'h1',
+            adapter: 'emdash-stage-3b/v1',
+          },
+          mapping: {},
+          payload: {
+            slug: 'a',
+            locale: 'en',
+            status: 'draft',
+            data: {
+              title: 't',
+              content: [
+                {
+                  _type: 'block',
+                  _key: '1',
+                  style: 'normal',
+                  markDefs: [],
+                  children: [{ _type: 'span', _key: 's', text: 'x', marks: [] }],
+                },
+              ],
+              excerpt: '',
+            },
+          },
+          unresolved: [],
+          preserved: {},
+        },
+        {
+          sourceId: 'post:en:b',
+          sourcePath: 'b.mdx',
+          contentType: 'post',
+          eligibility: 'eligible',
+          idempotency: {
+            key: 'same',
+            sourceId: 'post:en:b',
+            sourceHash: 'h2',
+            adapter: 'emdash-stage-3b/v1',
+          },
+          mapping: {},
+          payload: {
+            slug: 'b',
+            locale: 'en',
+            status: 'draft',
+            data: {
+              title: 't',
+              content: [
+                {
+                  _type: 'block',
+                  _key: '1',
+                  style: 'normal',
+                  markDefs: [],
+                  children: [{ _type: 'span', _key: 's', text: 'x', marks: [] }],
+                },
+              ],
+              excerpt: '',
+            },
+          },
+          unresolved: [],
+          preserved: {},
+        },
+      ],
+    };
+    const diags = assertPayloadInvariants(plan);
+    expect(
+      diags.some((d) => d.construct === 'idempotency-duplicate' && d.severity === 'error'),
+    ).toBe(true);
+  });
+
+  it('invalid byline slug cannot become eligible', async () => {
+    const s = await loadStage3A();
+    const badAuthor = JSON.parse(JSON.stringify(s.authors.find((a) => a.slug === 'alex-thompson')));
+    badAuthor.slug = 'Bad Slug!';
+    badAuthor.sourceId = 'author:Bad Slug!';
+    const manifest = JSON.parse(JSON.stringify(s.manifest));
+    // replace author entry
+    const idx = manifest.entries.findIndex((e: any) => e.sourceId === 'author:alex-thompson');
+    manifest.entries[idx].sourceId = badAuthor.sourceId;
+    manifest.entries[idx].slug = badAuthor.slug;
+    const authors = s.authors.filter((a) => a.slug !== 'alex-thompson').concat(badAuthor);
+    const { plan } = buildImportPlan({
+      manifest,
+      posts: s.posts,
+      authors,
+      reportTranslationCandidatesCount: s.translationCandidates.length,
+    });
+    const rec = plan.records.find((r) => r.sourceId === badAuthor.sourceId)!;
+    expect(rec.eligibility).toBe('excluded');
+    expect(rec.reason).toBe('invalid-byline-slug');
+  });
 });
