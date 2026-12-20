@@ -1,8 +1,19 @@
 # EmDash Stage 2A — Preflight & Readiness (Planning)
 
-Status: **planning only / no resources provisioned**. Date: 2026-12-20.
+Status: **planning only / no resources provisioned**. Owner decisions recorded: 2026-12-20.
 
-Purpose: record verified facts, unknowns, and the exact external confirmations needed before any Cloudflare staging resource is created.
+Purpose: record verified facts, owner-confirmed constraints, remaining unknowns, and the exact gates before any Cloudflare staging resource is created.
+
+## Owner-confirmed decisions (2026-12-20)
+
+- Cloudflare account is controlled by the project owner. Do not record account login email or credentials in this repository.
+- Initial plan: **Workers Free**. Do not assume Paid-only capabilities are available.
+- Initial staging hostname: Cloudflare-provided **`workers.dev`** subdomain. No custom domain or DNS change is authorized.
+- Production domain and DNS remain untouched and outside this stage.
+- The owner is accountable for `EMDASH_ENCRYPTION_KEY` custody and backup/recovery governance. Routine backup execution, monitoring, and restore automation should be implemented technically and documented.
+- Approved recovery objectives: **RPO <= 24 hours** and **RTO <= 1 business day**.
+- Staging data must be synthetic/test data only unless separately approved.
+- These confirmations do **not** authorize provisioning, secret creation, deployment, or DNS changes.
 
 ## 1. Verified facts
 
@@ -28,14 +39,14 @@ Purpose: record verified facts, unknowns, and the exact external confirmations n
 
 | Assumption                                                                                                                                  | Why unverified                                                                              | Risk                                             |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| A Cloudflare account/zone exists for this project and is available for staging.                                                             | No owner confirmation; no credentials/resources in repo.                                    | Cannot provision.                                |
-| Workers Paid plan (or equivalent) is available.                                                                                             | Plan/billing not visible.                                                                   | Import/export/media hashing/CPU limits may fail. |
-| Domain/routing strategy (workers.dev vs custom domain) decided.                                                                             | No owner input.                                                                             | Wrong route/DNS assumptions.                     |
+| Cloudflare account ownership is confirmed by the project owner.                                                                              | Owner confirmation on 2026-12-20; no credentials/resources in repo.                           | Confirmed; access still required for provisioning. |
+| Workers Free plan is sufficient for every EmDash feature and migration operation.                                                           | Owner confirmed Free plan; EmDash site import/export is unsuitable on Free due to CPU/media hashing constraints. | False assumption; use a custom chunked importer and verify runtime limits. |
+| Initial staging hostname is `workers.dev`; production domain/DNS are excluded.                                                              | Owner confirmation on 2026-12-20.                                                            | Confirmed for staging only.                       |
 | GitHub environments/approvers available for protected staging/prod workflows.                                                               | Repo settings not visible from code.                                                        | Unsafe deployment controls.                      |
 | D1/R2/DO availability and account limits sufficient.                                                                                        | No account access.                                                                          | Provisioning blocked mid-stage.                  |
 | Astro v7 + `@astrojs/cloudflare` v15 + EmDash 1.8.0 compatible in real CF deployment (not only local emulation).                            | Only local emulation proven.                                                                | Runtime differences on real CF.                  |
 | EmDash-documented "backups/maintenance" cron behavior is sufficient for D1/R2 disaster recovery.                                            | EmDash wording not equivalent to verified D1/R2 backup/restore capability; no restore test. | Data loss / false confidence.                    |
-| D1 export/restore and R2 versioning/copy mechanisms available and operable for this account/plan.                                           | No CF account access; no drill.                                                             | Backup plan unusable.                            |
+| D1 independent export/restore and R2 backup/copy mechanisms are available and operable on the Free plan.                                    | No implementation or restore drill yet; R2 versioning must not be assumed.                    | Unverified; blocks production readiness.         |
 | `cf deploy --prebuilt --mode staging` works for this repo's final build output/config.                                                      | No real deploy/dry run.                                                                     | Staging deploy blocked or misconfigured.         |
 | Current static-site behavior/redirects can be preserved under Worker SSR without regression.                                                | No staging parity test.                                                                     | SEO/URL/cache regressions.                       |
 | Existing `npm run build` post-build scripts (sitemap/compress/generate-markdown) are compatible with server-output Worker deployment model. | Not evaluated in Stage 2A code.                                                             | Build/deploy mismatch.                           |
@@ -72,7 +83,7 @@ Do not use global account-admin tokens for CI if scoped tokens are available.
 
 Owner/implementer must confirm before provisioning:
 
-- [ ] Workers Paid or acceptable plan confirmed for import/export/media hashing needs.
+- [x] Workers Free plan confirmed by owner. EmDash site import/export must not be relied on; custom importer required. Free-plan CPU/runtime limits must be validated with representative chunk sizes.
 - [ ] D1 database limits/region requirements reviewed for expected content size.
 - [ ] R2 bucket region/privacy/public access model decided.
 - [ ] DO availability confirmed; `EmDashRoom` sqlite class acceptable.
@@ -87,10 +98,10 @@ Owner/implementer must confirm before provisioning:
 
 ## 6. Backup / recovery requirements (must be resolved before production)
 
-- [ ] RPO/RTO approved by owner (proposal: RPO <=24h routine, 0 pre-migration; RTO <=4h staging drill).
-- [ ] D1 backup frequency/retention/ownership/monitoring assigned.
-- [ ] R2 backup/versioning/copy frequency/retention/ownership/monitoring assigned.
-- [ ] Backup encryption and access controls documented.
+- [x] Owner-approved RPO <= 24 hours and RTO <= 1 business day.
+- [ ] D1 backup frequency/retention/monitoring implementation finalized; owner accountable for governance.
+- [ ] R2 backup/copy frequency/retention/monitoring implementation finalized; owner accountable for governance.
+- [ ] Backup encryption and access controls implemented and verified.
 - [ ] Restore procedure documented and staging restore drill executed with evidence.
 - [ ] Restored D1 records verified against available R2 objects.
 
@@ -116,14 +127,14 @@ Ready now:
 - Stage 1 evidence recorded and separated from real-CF claims.
 - Target architecture, isolation rules, naming/binding conventions documented.
 - Deployment toolchain selected (`cf` + `cloudflare.config.ts`); staging command set proposed with explicit dry-run/verification gate.
-- Backup/DR requirements separated from cron; D1/R2 mechanisms, RPO/RTO proposals, restore drill, and D1-R2 consistency checks documented as pending owner approval.
+- Owner-approved RPO/RTO recorded; independent D1/R2 backup mechanisms and restore drill remain implementation gates.
 
 Blocked before provisioning:
 
-- No confirmed Cloudflare account/plan/permissions.
-- No confirmed domain/route strategy.
-- No approved resource names/IDs or secret management owner.
-- No approved RPO/RTO/backup owner or verified D1/R2 backup mechanism.
+- Staging resource IDs/names and least-privilege permissions are not yet verified.
+- `workers.dev` staging route is confirmed, but no staging hostname/resource has been provisioned.
+- Backup mechanisms, retention, encryption controls, monitoring, and restore evidence remain unverified.
+- Encryption-key custody and backup/recovery governance are owner-accountable; operational automation still needs implementation.
 - No authorized staging workflow/execution approval.
 - No real Cloudflare staging validation or restore drill yet.
 
