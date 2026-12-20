@@ -49,22 +49,28 @@ export interface PortableTextBlock {
   level?: number;
 }
 
-export interface PortableTextCodeBlock {
-  _type: 'codeBlock';
+export interface IntermediateCodeBlock {
+  _type: 'intermediate.codeBlock';
   _key: string;
   language?: string;
   code: string;
   source: string;
+  originalConstruct: 'code';
+  verifiedEmDashSchema: false;
 }
 
-export interface PortableTextImage {
-  _type: 'imageReference';
+export interface IntermediateImageReference {
+  _type: 'intermediate.imageReference';
   _key: string;
   sourcePathOrUrl: string;
   alt?: string;
+  originalConstruct: 'image';
+  verifiedEmDashSchema: false;
 }
 
-export type PortableTextNode = PortableTextBlock | PortableTextCodeBlock | PortableTextImage;
+export type VerifiedPortableTextNode = PortableTextBlock;
+export type IntermediateMigrationNode = IntermediateCodeBlock | IntermediateImageReference;
+export type MigrationBodyNode = VerifiedPortableTextNode | IntermediateMigrationNode;
 
 export interface NormalizedPost {
   sourceId: string;
@@ -97,7 +103,8 @@ export interface NormalizedPost {
   creditText?: string;
   copyrightNotice?: string;
   creator?: string;
-  body: PortableTextNode[];
+  verifiedPortableText: VerifiedPortableTextNode[];
+  intermediateNodes: IntermediateMigrationNode[];
   unknownFrontmatter: Record<string, unknown>;
 }
 
@@ -108,9 +115,11 @@ export interface NormalizedAuthor {
   slug: string;
   name: string;
   bio: string;
-  bioPortableText: PortableTextNode[];
+  bioPortableText: VerifiedPortableTextNode[];
+  bioIntermediateNodes: IntermediateMigrationNode[];
   bodyMarkdown?: string;
-  bodyPortableText: PortableTextNode[];
+  bodyPortableText: VerifiedPortableTextNode[];
+  bodyIntermediateNodes: IntermediateMigrationNode[];
   avatar?: string;
   role?: string;
   social: Record<string, string>;
@@ -152,9 +161,22 @@ export interface MediaReference {
   requiresManualReview: boolean;
 }
 
+export interface TranslationLocaleEntry {
+  sourcePath: string;
+  sourceId: string;
+  slug: string;
+  title?: string;
+}
+export interface TranslationCollision {
+  locale: string;
+  kept: TranslationLocaleEntry;
+  dropped: TranslationLocaleEntry;
+  reason: string;
+}
 export interface TranslationCandidate {
   key: string;
-  locales: Record<string, { sourcePath: string; slug: string; title?: string }>;
+  locales: Record<string, TranslationLocaleEntry>;
+  collisions: TranslationCollision[];
   missingLocales: string[];
   inconsistent: string[];
   verified: false;

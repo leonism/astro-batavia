@@ -40,7 +40,6 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     return { source, normalized: r.document, diagnostics, blocked };
   });
 
-  const manifest = buildManifest(normalized);
   const posts = normalized
     .map((n) => n.normalized)
     .filter((n): n is NormalizedPost => n?.contentType === 'post');
@@ -49,6 +48,26 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     .filter((n): n is NormalizedAuthor => n?.contentType === 'author');
   const media = collectMedia(normalized, opts.rootDir);
   const translationCandidates = buildTranslationCandidates(posts);
+  // explicit collision diagnostics: never silent overwrite
+  for (const cand of translationCandidates) {
+    for (const c of cand.collisions) {
+      const diag = {
+        sourcePath: c.dropped.sourceId,
+        locale: c.locale,
+        slug: c.dropped.slug,
+        construct: 'translation-collision',
+        severity: 'error' as const,
+        reason: `Translation candidate collision for key "${cand.key}" locale ${c.locale}; kept ${c.kept.sourceId}, dropped ${c.dropped.sourceId}`,
+        remediation: 'Review candidate grouping manually; do not auto-link translations.',
+      };
+      const entry = normalized.find((n) => n.normalized?.sourceId === c.dropped.sourceId);
+      if (entry) {
+        entry.diagnostics.push(diag);
+        entry.blocked = true;
+      }
+    }
+  }
+  const manifest = buildManifest(normalized);
   const report = buildReport({
     sources: documents,
     normalized,

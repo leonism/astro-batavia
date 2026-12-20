@@ -68,14 +68,14 @@ export function collectMedia(
             rootDir,
           ),
         );
-      for (const [i, node] of normalized.body.entries()) {
-        if (node._type === 'imageReference')
+      for (const [i, node] of normalized.intermediateNodes.entries()) {
+        if (node._type === 'intermediate.imageReference')
           out.push(
             mediaRef(
               source,
               normalized.locale,
               normalized.slug,
-              `body[${i}]`,
+              `intermediateNodes[${i}]`,
               node.sourcePathOrUrl,
               node.alt,
               rootDir,
@@ -140,15 +140,39 @@ export function buildTranslationCandidates(posts: NormalizedPost[]): Translation
     const existing = map.get(key) ?? {
       key,
       locales: {},
+      collisions: [],
       missingLocales: [],
       inconsistent: [],
       verified: false as const,
     };
-    existing.locales[post.locale] = {
+    const entry = {
       sourcePath: post.sourceId,
+      sourceId: post.sourceId,
       slug: post.slug,
       title: post.title,
     };
+    const prev = existing.locales[post.locale];
+    if (prev) {
+      existing.collisions.push({
+        locale: post.locale,
+        kept: prev,
+        dropped: entry,
+        reason: 'duplicate-locale-key',
+      });
+      existing.inconsistent.push(`collision:${post.locale}:${prev.slug}<>${entry.slug}`);
+      // keep deterministic: keep lexicographically first sourceId/slug
+      if ((entry.slug + entry.sourceId).localeCompare(prev.slug + prev.sourceId) < 0) {
+        existing.locales[post.locale] = entry;
+        existing.collisions[existing.collisions.length - 1] = {
+          locale: post.locale,
+          kept: entry,
+          dropped: prev,
+          reason: 'duplicate-locale-key',
+        };
+      }
+    } else {
+      existing.locales[post.locale] = entry;
+    }
     map.set(key, existing);
   }
   const locales = ['en', 'es', 'ja'];
@@ -158,7 +182,12 @@ export function buildTranslationCandidates(posts: NormalizedPost[]): Translation
       Object.values(cand.locales).map((v) => v.slug.split('/').pop() ?? v.slug),
     );
     if (tails.size > 1) cand.inconsistent.push(`slug-tail-mismatch:${[...tails].sort().join('|')}`);
-    // no auto verify
+    cand.inconsistent = [...new Set(cand.inconsistent)].sort();
+    cand.collisions.sort((a, b) =>
+      (a.locale + a.kept.sourceId + a.dropped.sourceId).localeCompare(
+        b.locale + b.kept.sourceId + b.dropped.sourceId,
+      ),
+    );
   }
   return [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
 }

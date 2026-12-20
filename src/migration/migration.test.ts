@@ -39,7 +39,7 @@ describe('migration engine', () => {
     );
   });
 
-  it('converts markdown AST to portable text and preserves fenced code source with explicit unverified-mapping diagnostic', async () => {
+  it('converts markdown AST to verified PT and keeps fenced code as intermediate node with blocking diagnostic', async () => {
     const { documents } = await discoverSources({
       rootDir: fx,
       blogDir: path.join(fx, 'blog'),
@@ -53,19 +53,22 @@ describe('migration engine', () => {
       ),
     ).toBe(true);
     expect(res.blocked).toBe(true);
-    const body = (res.document as any).body;
-    expect(body.some((n: any) => n.style === 'h1')).toBe(true);
-    expect(body.some((n: any) => n.listItem === 'bullet')).toBe(true);
-    expect(body.some((n: any) => n.listItem === 'number')).toBe(true);
+    const post = res.document as any;
+    const body = post.verifiedPortableText;
     expect(
-      body.some(
+      post.intermediateNodes.some(
         (n: any) =>
-          n._type === 'codeBlock' &&
+          n._type === 'intermediate.codeBlock' &&
+          n.verifiedEmDashSchema === false &&
           n.language === 'js' &&
           n.code.includes('console.log') &&
           n.source.includes('console.log'),
       ),
     ).toBe(true);
+    expect(body.every((n: any) => n._type === 'block')).toBe(true);
+    expect(body.some((n: any) => n.style === 'h1')).toBe(true);
+    expect(body.some((n: any) => n.listItem === 'bullet')).toBe(true);
+    expect(body.some((n: any) => n.listItem === 'number')).toBe(true);
     const para = body.find(
       (n: any) =>
         n.style === 'normal' && n.children?.some((c: any) => String(c.text).includes('bold')),
@@ -154,7 +157,7 @@ describe('migration engine', () => {
     const doc = documents.find((d) => d.relativePath.endsWith('valid-ja.mdx'))!;
     const res = normalizeDocument(doc);
     expect((res.document as any).title).toContain('日本語タイトル');
-    const body = (res.document as any).body;
+    const body = (res.document as any).verifiedPortableText;
     const text = JSON.stringify(body);
     expect(text).toContain('これは日本語の本文です。');
   });
@@ -179,6 +182,135 @@ describe('migration engine', () => {
     expect(validPost.missingLocales).toEqual(['es']);
     const media = collectMedia(normalized as any, fx);
     expect(media.some((m) => m.field === 'heroImage' && m.value.includes('hero.jpg'))).toBe(true);
+  });
+
+  it('keeps unverified image as intermediate node with blocking diagnostic', () => {
+    const res = convertBodyToPortableText('![Alt text](./img/pic.png)', {
+      sourcePath: 'x.mdx',
+      extension: '.mdx',
+      slug: 's',
+      locale: 'en',
+    });
+    expect(res.blocked).toBe(true);
+    expect(
+      res.diagnostics.some(
+        (d) => d.construct === 'unverified-pt-image-reference' && d.severity === 'error',
+      ),
+    ).toBe(true);
+    expect(res.intermediateNodes).toEqual([
+      {
+        _type: 'intermediate.imageReference',
+        _key: res.intermediateNodes[0]._key,
+        sourcePathOrUrl: './img/pic.png',
+        alt: 'Alt text',
+        originalConstruct: 'image',
+        verifiedEmDashSchema: false,
+      },
+    ]);
+    expect(res.verifiedPortableText).toEqual([]);
+  });
+
+  it('verified portable text output contains only verified node types', () => {
+    const res = convertBodyToPortableText('# Hi\n\nPara\n\n- a\n\n1. b\n\n> q', {
+      sourcePath: 'x.md',
+      extension: '.md',
+    });
+    expect(res.blocked).toBe(false);
+    expect(res.intermediateNodes).toHaveLength(0);
+    expect(res.verifiedPortableText.length).toBeGreaterThan(0);
+    expect(res.verifiedPortableText.every((n) => n._type === 'block')).toBe(true);
+  });
+
+  it('detects translation collisions, preserves conflicting records, marks inconsistent, never auto-verifies', () => {
+    const posts: any[] = [
+      {
+        contentType: 'post',
+        sourceId: 'post:en:en/blog/same',
+        locale: 'en',
+        slug: 'en/blog/same',
+        title: 'A',
+      },
+      {
+        contentType: 'post',
+        sourceId: 'post:en:en/blog/same-copy',
+        locale: 'en',
+        slug: 'en/blog/same',
+        title: 'B',
+      },
+      {
+        contentType: 'post',
+        sourceId: 'post:es:es/blog/same',
+        locale: 'es',
+        slug: 'es/blog/same',
+        title: 'A es',
+      },
+    ];
+    const cands = buildTranslationCandidates(posts);
+    expect(cands).toHaveLength(1);
+    const c = cands[0];
+    expect(c.verified).toBe(false);
+    expect(c.collisions).toHaveLength(1);
+    expect(c.collisions[0].locale).toBe('en');
+    const ids = [c.collisions[0].kept.sourceId, c.collisions[0].dropped.sourceId].sort();
+    expect(ids).toEqual(['post:en:en/blog/same', 'post:en:en/blog/same-copy']);
+    expect(c.locales.en.sourceId).toBeTruthy();
+    expect(c.inconsistent.some((x) => x.startsWith('collision:en:'))).toBe(true);
+  });
+
+  it('builds valid translation candidates without false collisions', () => {
+    const posts: any[] = [
+      {
+        contentType: 'post',
+        sourceId: 'post:en:en/blog/hello',
+        locale: 'en',
+        slug: 'en/blog/hello',
+        title: 'Hello',
+      },
+      {
+        contentType: 'post',
+        sourceId: 'post:es:es/blog/hello',
+        locale: 'es',
+        slug: 'es/blog/hello',
+        title: 'Hola',
+      },
+      {
+        contentType: 'post',
+        sourceId: 'post:ja:ja/blog/hello',
+        locale: 'ja',
+        slug: 'ja/blog/hello',
+        title: 'こんにちは',
+      },
+    ];
+    const cands = buildTranslationCandidates(posts);
+    expect(cands).toHaveLength(1);
+    const c = cands[0];
+    expect(c.key).toBe('hello');
+    expect(c.collisions).toHaveLength(0);
+    expect(c.inconsistent).toHaveLength(0);
+    expect(c.missingLocales).toEqual([]);
+    expect(c.verified).toBe(false);
+  });
+
+  it('reconciles diagnostic counts and blocked status with manifest entries', async () => {
+    const out = path.join(root, '.emdash/test-tmp-reconcile');
+    await fs.rm(out, { recursive: true, force: true });
+    const res = await runMigrationDryRun({
+      rootDir: fx,
+      outDir: out,
+      blogDir: path.join(fx, 'blog'),
+      authorsDir: path.join(fx, 'authors'),
+    });
+    const manifestDiagCount = res.manifest.entries.reduce((n, e) => n + e.diagnostics.length, 0);
+    const reportDiagCount = res.report.diagnostics.length;
+    expect(reportDiagCount).toBe(manifestDiagCount);
+    const blockedManifest = res.manifest.entries.filter(
+      (e) => e.conversionStatus === 'blocked',
+    ).length;
+    expect(res.report.totals.blocked).toBe(blockedManifest);
+    expect(res.report.totals.errors).toBe(
+      res.report.totals.validationErrors + res.report.totals.conversionErrors,
+    );
+    expect(res.report.diagnostics.some((d) => d.construct === 'translation-collision')).toBe(false);
   });
 
   it('generates deterministic manifest and is idempotent across runs', async () => {
@@ -263,7 +395,7 @@ describe('migration engine', () => {
     },
   );
 
-  it('preserves non-empty author body content', async () => {
+  it('preserves non-empty author body content (no silent drop)', async () => {
     const { documents } = await discoverSources({
       rootDir: root,
       blogDir: path.join(root, 'src/content/blog'),
@@ -274,6 +406,7 @@ describe('migration engine', () => {
     const doc = res.document as any;
     expect(doc.bodyMarkdown).toContain('future of the web');
     expect(JSON.stringify(doc.bodyPortableText)).toContain('future of the web');
+    expect(Array.isArray(doc.bodyIntermediateNodes)).toBe(true);
     expect(
       res.diagnostics.some((d: any) => d.construct === 'author-body' && d.severity === 'warning'),
     ).toBe(true);

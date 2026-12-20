@@ -16,16 +16,18 @@ import type {
 } from 'mdast';
 import type {
   Diagnostic,
+  IntermediateMigrationNode,
+  MigrationBodyNode,
   PortableTextBlock,
-  PortableTextImage,
   PortableTextMarkDef,
-  PortableTextNode,
   PortableTextSpan,
+  VerifiedPortableTextNode,
 } from './types.js';
 import { makeKeyFactory } from './utils.js';
 
 interface ConvertResult {
-  body: PortableTextNode[];
+  verifiedPortableText: VerifiedPortableTextNode[];
+  intermediateNodes: IntermediateMigrationNode[];
   diagnostics: Diagnostic[];
   blocked: boolean;
 }
@@ -166,13 +168,19 @@ export function convertBodyToPortableText(
       );
   });
 
-  const body: PortableTextNode[] = [];
+  const body: MigrationBodyNode[] = [];
   for (const node of tree.children as Content[]) {
     convertBlock(node, body, diagnostics, opts, key, markKey);
   }
 
   const blocked = diagnostics.some((d) => d.severity === 'error');
-  return { body, diagnostics, blocked };
+  const verifiedPortableText = body.filter(
+    (n): n is VerifiedPortableTextNode => n._type === 'block',
+  );
+  const intermediateNodes = body.filter((n): n is IntermediateMigrationNode =>
+    n._type.startsWith('intermediate.'),
+  );
+  return { verifiedPortableText, intermediateNodes, diagnostics, blocked };
 }
 
 function addDiag(
@@ -199,16 +207,39 @@ function addDiag(
 
 function convertBlock(
   node: Content,
-  out: PortableTextNode[],
+  out: MigrationBodyNode[],
   diagnostics: Diagnostic[],
   opts: { sourcePath: string; locale?: string; slug?: string },
   key: () => string,
   markKey: () => string,
 ) {
   switch (node.type) {
-    case 'paragraph':
-      out.push(makeParagraph(node as Paragraph, 'normal', key, markKey, diagnostics, opts));
+    case 'paragraph': {
+      const para = node as Paragraph;
+      if (para.children.length === 1 && para.children[0].type === 'image') {
+        const img = para.children[0] as any;
+        addDiag(
+          diagnostics,
+          opts,
+          'unverified-pt-image-reference',
+          'error',
+          'Image mapped to intermediate `imageReference` node; EmDash media/PT schema not verified in this repo.',
+          node,
+          'Verify EmDash image/media schema before import; original URL/path and alt preserved.',
+        );
+        out.push({
+          _type: 'intermediate.imageReference',
+          _key: key(),
+          sourcePathOrUrl: String(img.url ?? ''),
+          alt: img.alt ? String(img.alt) : undefined,
+          originalConstruct: 'image',
+          verifiedEmDashSchema: false,
+        });
+        return;
+      }
+      out.push(makeParagraph(para, 'normal', key, markKey, diagnostics, opts));
       return;
+    }
     case 'heading':
       out.push(
         makeParagraphLike(
@@ -246,11 +277,13 @@ function convertBlock(
         'Verify EmDash code block schema before import; original source preserved in node.',
       );
       out.push({
-        _type: 'codeBlock',
+        _type: 'intermediate.codeBlock',
         _key: key(),
         language: node.lang || undefined,
         code: node.value ?? '',
         source: node.value ?? '',
+        originalConstruct: 'code',
+        verifiedEmDashSchema: false,
       });
       return;
     case 'thematicBreak':
@@ -277,10 +310,12 @@ function convertBlock(
         'Verify EmDash image schema before import; original URL/alt preserved in node.',
       );
       out.push({
-        _type: 'imageReference',
+        _type: 'intermediate.imageReference',
         _key: key(),
         sourcePathOrUrl: String(img.url ?? ''),
         alt: img.alt ? String(img.alt) : undefined,
+        originalConstruct: 'image',
+        verifiedEmDashSchema: false,
       });
       return;
     }
@@ -307,7 +342,7 @@ function convertBlock(
 
 function convertList(
   list: List,
-  out: PortableTextNode[],
+  out: MigrationBodyNode[],
   diagnostics: Diagnostic[],
   opts: { sourcePath: string; locale?: string; slug?: string },
   key: () => string,

@@ -120,7 +120,8 @@ function normalizePost(doc: SourceDocument): NormalizedResult {
     creditText: asOptionalString(fm.creditText),
     copyrightNotice: asOptionalString(fm.copyrightNotice),
     creator: asOptionalString(fm.creator),
-    body: converted.body,
+    verifiedPortableText: converted.verifiedPortableText,
+    intermediateNodes: converted.intermediateNodes,
     unknownFrontmatter,
   };
 
@@ -171,7 +172,7 @@ function normalizeAuthor(doc: SourceDocument): NormalizedResult {
         slug,
         extension: doc.extension,
       })
-    : { body: [], diagnostics: [] as any[], blocked: false };
+    : { verifiedPortableText: [], intermediateNodes: [], diagnostics: [] as any[], blocked: false };
   if (bodyMarkdown) {
     diagnostics.push(
       ...bodyConverted.diagnostics.map((d) => ({ ...d, construct: `body:${d.construct}` })),
@@ -193,9 +194,11 @@ function normalizeAuthor(doc: SourceDocument): NormalizedResult {
     slug,
     name: asString(fm.name),
     bio: bioText,
-    bioPortableText: bioConverted.body,
+    bioPortableText: bioConverted.verifiedPortableText,
+    bioIntermediateNodes: bioConverted.intermediateNodes,
     bodyMarkdown,
-    bodyPortableText: bodyConverted.body,
+    bodyPortableText: bodyConverted.verifiedPortableText,
+    bodyIntermediateNodes: bodyConverted.intermediateNodes,
     avatar: asOptionalString(fm.avatar),
     role: asOptionalString(fm.role),
     social: isObject(fm.social)
