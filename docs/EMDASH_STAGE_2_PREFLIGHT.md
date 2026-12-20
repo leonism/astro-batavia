@@ -51,19 +51,17 @@ Purpose: record verified facts, owner-confirmed constraints, remaining unknowns,
 | Current static-site behavior/redirects can be preserved under Worker SSR without regression.                                                | No staging parity test.                                                                     | SEO/URL/cache regressions.                       |
 | Existing `npm run build` post-build scripts (sitemap/compress/generate-markdown) are compatible with server-output Worker deployment model. | Not evaluated in Stage 2A code.                                                             | Build/deploy mismatch.                           |
 
-## 3. External information required from infrastructure owner
+## 3. Remaining owner/operator inputs before Stage 2B
 
-Provide before any Stage 2B provisioning action:
+The account owner, initial Workers Free plan, `workers.dev` staging hostname, production DNS exclusion, synthetic-only staging policy, encryption-key/backup governance ownership, and RPO/RTO have been confirmed. The following implementation details remain:
 
-1. **Cloudflare account ownership**: account name/ID (not secret values), who controls it, and environment separation policy.
-2. **Plan confirmation**: Workers plan (Free/Paid/Enterprise), D1/R2/DO enabled, relevant limits.
-3. **Domain decision**: use `workers.dev` for staging? production domain? DNS authority/zone ownership.
-4. **Resource naming approval**: staging/prod Worker, D1, R2 names (or supplied names).
-5. **Secrets handling**: approved secret manager/process; who creates `EMDASH_ENCRYPTION_KEY`; backup escrow location.
-6. **GitHub deployment controls**: environment names, required reviewers, who can approve staging/prod.
-7. **Data policy**: can staging contain synthetic/test content only? any restriction on media uploads.
-8. **Backup/DR owner**: who runs D1/R2 backups and restore drills; approved RPO/RTO; backup storage location.
-9. **Observability**: preferred logging/error reporting destination and alert contacts.
+1. **Resource naming and availability**: confirm proposed Worker/D1/R2 names are available; record resource IDs outside git after provisioning is authorized.
+2. **Permissions**: identify least-privilege account/API permissions for staging-only resource creation, deployment, D1 export/restore, R2 copy, DO, and observability.
+3. **Secrets process**: select the approved secret manager/escrow location and operational procedure. Do not provide secret values in repository issues or docs.
+4. **GitHub deployment controls**: confirm environment names, required reviewers, and who can approve staging/prod workflows.
+5. **Backup destination and retention**: choose a separate controlled backup destination, confirm retention/cost, and prove D1/R2 restore behavior.
+6. **Observability**: choose logging/error reporting destination and alert contacts.
+7. **Staging hostname details**: provision the `workers.dev` hostname only after explicit authorization, then verify TLS, routing, and admin access restrictions.
 
 ## 4. Cloudflare account / permission prerequisites
 
@@ -91,7 +89,7 @@ Owner/implementer must confirm before provisioning:
 - [ ] Worker CPU/memory/request limits acceptable; `limits.cpuMs` need assessed.
 - [ ] `nodejs_compat` and compatibility date (`2026-02-24` baseline from EmDash template/PoC; revalidate at implementation) accepted.
 - [ ] Build/deploy toolchain accepted: `cf` CLI + `cloudflare.config.ts` mode-based config (no Wrangler/Pages mix). Exact pinned `cf` version and `--prebuilt` behavior verified by staging dry run.
-- [ ] Staging domain/TLS/route plan confirmed.
+- [x] Staging hostname choice confirmed: use `workers.dev`; actual hostname provisioning, TLS, and routing verification remain pending.
 - [ ] D1 export/restore mechanism confirmed (native CF feature or managed process) and tested on staging.
 - [ ] R2 backup/versioning/copy mechanism confirmed and tested on staging.
 - [ ] D1+R2 restore consistency procedure approved.
@@ -135,7 +133,7 @@ Blocked before provisioning:
 - `workers.dev` staging route is confirmed, but no staging hostname/resource has been provisioned.
 - Backup mechanisms, retention, encryption controls, monitoring, and restore evidence remain unverified.
 - Encryption-key custody and backup/recovery governance are owner-accountable; operational automation still needs implementation.
-- No authorized staging workflow/execution approval.
+- No authorized staging workflow/execution approval. Owner confirmation of the account/plan/domain is not provisioning authorization.
 - No real Cloudflare staging validation or restore drill yet.
 
 ## 9. Stage 2A exit condition
