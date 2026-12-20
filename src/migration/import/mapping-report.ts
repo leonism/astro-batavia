@@ -328,7 +328,12 @@ function categoryFor(construct: string): string {
 }
 
 function isExternalValue(v: unknown): boolean {
-  return typeof v === 'string' && (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(v) || v.startsWith('//') || /^(mailto|data|tel):/i.test(v));
+  return (
+    typeof v === 'string' &&
+    (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(v) ||
+      v.startsWith('//') ||
+      /^(mailto|data|tel):/i.test(v))
+  );
 }
 
 function dispositionFor(
@@ -434,8 +439,16 @@ export function buildMappingReport(input: {
 
   const media = (input.stage3aReport?.media || []) as Array<any>;
   const external = media.filter((m) => m.kind === 'external' || isExternalValue(m.value)).length;
-  const missingLocal = media.filter((m) => (m.kind === 'local' || (!isExternalValue(m.value) && m.kind !== 'external')) && m.localAvailable === false).length;
-  const localAvailableCount = media.filter((m) => (m.kind === 'local' || (!isExternalValue(m.value) && m.kind !== 'external')) && m.localAvailable === true).length;
+  const missingLocal = media.filter(
+    (m) =>
+      (m.kind === 'local' || (!isExternalValue(m.value) && m.kind !== 'external')) &&
+      m.localAvailable === false,
+  ).length;
+  const localAvailableCount = media.filter(
+    (m) =>
+      (m.kind === 'local' || (!isExternalValue(m.value) && m.kind !== 'external')) &&
+      m.localAvailable === true,
+  ).length;
   const needsManualReview = media.filter((m) => m.requiresManualReview === true).length;
 
   return {
@@ -488,17 +501,27 @@ export function buildMappingReport(input: {
         const collection = r.mapping.targetCollection || r.contentType;
         const locale = p?.locale ?? (r.contentType === 'author' ? 'n/a' : undefined);
         const slug = p?.slug;
-        if (!collection || !locale || !slug) { evaluated = false; continue; }
+        if (!collection || !locale || !slug) {
+          evaluated = false;
+          continue;
+        }
         const key = `${collection}|${locale}|${slug}`;
         const g = groups.get(key) || { sourcePaths: [], sourceIds: [] };
         g.sourcePaths.push(r.sourcePath);
         g.sourceIds.push(r.sourceId);
         groups.set(key, g);
       }
-      const collisions = [...groups.entries()].filter(([, g]) => g.sourceIds.length > 1).map(([key, g]) => ({ key, sourcePaths: g.sourcePaths.sort(), sourceIds: g.sourceIds.sort() })).sort((a,b)=>a.key.localeCompare(b.key));
+      const collisions = [...groups.entries()]
+        .filter(([, g]) => g.sourceIds.length > 1)
+        .map(([key, g]) => ({
+          key,
+          sourcePaths: g.sourcePaths.sort(),
+          sourceIds: g.sourceIds.sort(),
+        }))
+        .sort((a, b) => a.key.localeCompare(b.key));
       return {
         preserved: true,
-        rule: 'Preserve source locale-prefixed slugs/routes. Destination uses leaf slug + separate locale; full route preserved in record. No public Astro route changes.',
+        rule: 'Preserve source locale-prefixed slugs/routes. Destination uses leaf slug + separate locale; full route preserved in record. Collision identity: posts posts|<locale>|<slug>, authors author|<locale-or-n/a>|<slug>. No public Astro route changes.',
         collisionCount: evaluated ? collisions.length : null,
         collisions,
         evaluated,

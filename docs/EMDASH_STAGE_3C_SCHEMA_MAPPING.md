@@ -73,7 +73,7 @@ Baseline Stage 3B unresolved diagnostics: **814** (0 errors, 814 warnings). Afte
 
 - Supported locales: `en`, `es`, `ja`.
 - Source locale-prefixed slugs/routes preserved. Destination slug is leaf; locale separate.
-- Destination collision detection: evaluated over eligible records by `collection|locale|slug` (authors use `author|n/a|slug`). Current result: evaluated=true, collisionCount=0, collisions=[].
+- Destination collision detection: evaluated over eligible records by destination identity: posts `posts|<locale>|<slug>`, authors `author|<locale-or-n/a>|<slug>` (`n/a` only when author locale missing). Current result: evaluated=true, collisionCount=0, collisions=[].
 - 22 translation candidates remain unlinked (`translationOf` never auto-set). No similarity-based linking.
 
 ## Author mapping
