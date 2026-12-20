@@ -1,0 +1,145 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { discoverSources } from './discover.js';
+import { normalizeDocument } from './normalize.js';
+import { buildManifest, buildReport, buildTranslationCandidates, collectMedia } from './analyze.js';
+import type {
+  MigrationManifest,
+  MigrationReport,
+  NormalizedAuthor,
+  NormalizedPost,
+} from './types.js';
+import { stableStringify } from './utils.js';
+
+export interface RunOptions {
+  rootDir: string;
+  outDir: string;
+  blogDir?: string;
+  authorsDir?: string;
+}
+
+export interface RunResult {
+  manifest: MigrationManifest;
+  report: MigrationReport;
+  exitCode: number;
+}
+
+export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
+  const { documents, diagnostics: discoveryDiagnostics } = await discoverSources({
+    rootDir: opts.rootDir,
+    blogDir: opts.blogDir,
+    authorsDir: opts.authorsDir,
+  });
+
+  const normalized = documents.map((source) => {
+    const r = normalizeDocument(source);
+    // attach discovery diagnostics for this file
+    const extra = discoveryDiagnostics.filter((d) => d.sourcePath === source.relativePath);
+    const diagnostics = [...extra, ...r.diagnostics];
+    const blocked = r.blocked || diagnostics.some((d) => d.severity === 'error');
+    return { source, normalized: r.document, diagnostics, blocked };
+  });
+
+  const manifest = buildManifest(normalized);
+  const posts = normalized
+    .map((n) => n.normalized)
+    .filter((n): n is NormalizedPost => n?.contentType === 'post');
+  const authors = normalized
+    .map((n) => n.normalized)
+    .filter((n): n is NormalizedAuthor => n?.contentType === 'author');
+  const media = collectMedia(normalized, opts.rootDir);
+  const translationCandidates = buildTranslationCandidates(posts);
+  const report = buildReport({
+    sources: documents,
+    normalized,
+    manifest,
+    media,
+    translationCandidates,
+    authors,
+  });
+
+  await fs.mkdir(opts.outDir, { recursive: true });
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-manifest.json'),
+    stableStringify(manifest) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-report.json'),
+    stableStringify(report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-diagnostics.json'),
+    stableStringify(report.diagnostics) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-media.json'),
+    stableStringify(report.media) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-translation-candidates.json'),
+    stableStringify(report.translationCandidates) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-report.md'),
+    renderMarkdownReport(report) + '\n',
+    'utf8',
+  );
+
+  const exitCode = report.totals.invalid > 0 || report.totals.blocked > 0 ? 1 : 0;
+  return { manifest, report, exitCode };
+}
+
+function renderMarkdownReport(report: MigrationReport): string {
+  const t = report.totals;
+  const lines = [
+    '# EmDash Migration Dry-Run Report',
+    '',
+    '## Totals',
+    '',
+    `- Discovered: ${t.discovered}`,
+    `- Valid: ${t.valid}`,
+    `- Invalid: ${t.invalid}`,
+    `- Converted: ${t.converted}`,
+    `- Blocked: ${t.blocked}`,
+    `- Unsupported constructs (errors): ${t.unsupportedConstructs}`,
+    `- Missing author references: ${t.missingAuthorReferences}`,
+    `- Duplicate identifiers: ${t.duplicateIdentifiers}`,
+    `- Translation candidates: ${t.translationCandidates}`,
+    `- Missing translation variants: ${t.missingTranslationVariants}`,
+    `- Media references: ${t.mediaReferences}`,
+    `- Warnings: ${t.warnings}`,
+    '',
+    '## By locale',
+    '',
+    ...Object.entries(t.byLocale)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([k, v]) => `- ${k}: ${v}`),
+    '',
+    '## By format',
+    '',
+    ...Object.entries(t.byFormat)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([k, v]) => `- ${k}: ${v}`),
+    '',
+    '## Blocking/invalid documents',
+    '',
+    ...(report.documents
+      .filter((d) => d.validationStatus === 'invalid' || d.conversionStatus === 'blocked')
+      .map(
+        (d) =>
+          `- ${d.sourcePath} (${d.contentType}, ${d.locale ?? 'n/a'}, ${d.slug}) [${d.validationStatus}/${d.conversionStatus}] diagnostics=${d.diagnosticsCount}`,
+      ) || ['- none']),
+    '',
+    '## Notes',
+    '',
+    '- Translation candidates require human verification; no relationships auto-created.',
+    '- Media was inventoried only; no uploads performed.',
+    '- No remote EmDash writes performed.',
+  ];
+  return lines.join('\n');
+}
