@@ -395,6 +395,126 @@ describe('migration engine', () => {
     },
   );
 
+  it('malformed MDX parse failure returns actionable diagnostic, empty verified nodes, preserved raw intermediate node, blocked=true', () => {
+    const badMdx = 'import X from "./x"\n\n<Component>\n  {unclosed';
+    const res = convertBodyToPortableText(badMdx, {
+      sourcePath: 'bad.mdx',
+      extension: '.mdx',
+      locale: 'en',
+      slug: 'en/blog/bad',
+    });
+    expect(res.blocked).toBe(true);
+    expect(res.verifiedPortableText).toEqual([]);
+    expect(res.intermediateNodes).toHaveLength(1);
+    expect(res.intermediateNodes[0]._type).toBe('intermediate.rawBody');
+    expect((res.intermediateNodes[0] as any).source).toContain('{unclosed');
+    expect((res.intermediateNodes[0] as any).verifiedEmDashSchema).toBe(false);
+    expect(
+      res.diagnostics.some(
+        (d) =>
+          d.construct === 'markdown-parse' &&
+          d.severity === 'error' &&
+          d.reason.includes('AST parse failed'),
+      ),
+    ).toBe(true);
+  });
+
+  it('malformed Markdown with broken frontmatter is blocked with actionable diagnostic and no silent discard (runMigrationDryRun)', async () => {
+    const tmp = path.join(root, '.emdash/test-tmp-malformed-md');
+    await fs.rm(tmp, { recursive: true, force: true });
+    await fs.mkdir(path.join(tmp, 'blog/en'), { recursive: true });
+    await fs.mkdir(path.join(tmp, 'authors'), { recursive: true });
+    // malformed YAML frontmatter
+    await fs.writeFile(
+      path.join(tmp, 'blog/en/bad.md'),
+      `---\ntitle: "unterminated\nslug: en/blog/bad\n---\n\nBody`,
+    );
+    const out = path.join(tmp, 'out');
+    const r = await runMigrationDryRun({
+      rootDir: tmp,
+      outDir: out,
+      blogDir: path.join(tmp, 'blog'),
+      authorsDir: path.join(tmp, 'authors'),
+    });
+    expect(r.report.totals.blocked).toBeGreaterThan(0);
+    const entry = r.manifest.entries.find((e) => e.sourcePath.includes('bad.md'));
+    expect(entry).toBeTruthy();
+    expect(entry!.conversionStatus).toBe('blocked');
+    expect(entry!.diagnostics.some((d) => d.severity === 'error' && d.reason.length > 0)).toBe(
+      true,
+    );
+    expect(
+      r.report.diagnostics.some((d) => d.sourcePath.includes('bad.md') && d.severity === 'error'),
+    ).toBe(true);
+  });
+
+  it('end-to-end collision through runMigrationDryRun: blocks affected entry, preserves records, reconciles counts, deterministic', async () => {
+    const tmp = path.join(root, '.emdash/test-tmp-collision');
+    await fs.rm(tmp, { recursive: true, force: true });
+    await fs.mkdir(path.join(tmp, 'blog/en'), { recursive: true });
+    await fs.mkdir(path.join(tmp, 'authors'), { recursive: true });
+    const base = (title: string, slug: string) =>
+      `---\ntitle: ${title}\nslug: ${slug}\nlang: en\ncategories: [Blog]\ndescription: d\nauthor: Astro Batavia\nauthorImage: https://x.test/a.png\nauthorURL: https://x.test\npubDate: 2024-01-01T00:00:00.000Z\ntags: [a]\ndraft: false\ncomment: false\n---\n\nBody`;
+    // same locale + same slug tail => same translation candidate key; different source files
+    await fs.writeFile(path.join(tmp, 'blog/en/same.mdx'), base('A', 'en/blog/same'));
+    await fs.writeFile(path.join(tmp, 'blog/en/same-copy.mdx'), base('B', 'en/blog/same'));
+    const out1 = path.join(tmp, 'out1');
+    const out2 = path.join(tmp, 'out2');
+    const r1 = await runMigrationDryRun({
+      rootDir: tmp,
+      outDir: out1,
+      blogDir: path.join(tmp, 'blog'),
+      authorsDir: path.join(tmp, 'authors'),
+    });
+    const r2 = await runMigrationDryRun({
+      rootDir: tmp,
+      outDir: out2,
+      blogDir: path.join(tmp, 'blog'),
+      authorsDir: path.join(tmp, 'authors'),
+    });
+
+    expect(r1.report.translationCandidates).toHaveLength(1);
+    const cand = r1.report.translationCandidates[0];
+    expect(cand.verified).toBe(false);
+    expect(cand.collisions).toHaveLength(1);
+    expect(cand.collisions[0].locale).toBe('en');
+
+    // conflicting records preserved with actual repo-relative paths (not sourceId)
+    const paths = [
+      cand.collisions[0].kept.sourcePath,
+      cand.collisions[0].dropped.sourcePath,
+    ].sort();
+    expect(paths).toEqual(['blog/en/same-copy.mdx', 'blog/en/same.mdx']);
+    expect(cand.collisions[0].kept.sourcePath).not.toContain('post:');
+    expect(cand.collisions[0].dropped.sourcePath).not.toContain('post:');
+
+    // collision diagnostic references actual repo file and blocked
+    const collisionDiag = r1.report.diagnostics.find(
+      (d) => d.construct === 'translation-collision',
+    );
+    expect(collisionDiag).toBeTruthy();
+    expect(collisionDiag!.sourcePath).toBe(cand.collisions[0].dropped.sourcePath);
+    const blockedEntry = r1.manifest.entries.find(
+      (e) => e.sourcePath === collisionDiag!.sourcePath,
+    );
+    expect(blockedEntry).toBeTruthy();
+    expect(blockedEntry!.conversionStatus).toBe('blocked');
+    expect(blockedEntry!.diagnostics.some((d) => d.construct === 'translation-collision')).toBe(
+      true,
+    );
+
+    // report includes it and counts reconcile
+    const manifestDiagCount = r1.manifest.entries.reduce((n, e) => n + e.diagnostics.length, 0);
+    expect(r1.report.diagnostics.length).toBe(manifestDiagCount);
+    expect(r1.report.totals.errors).toBe(
+      r1.report.totals.validationErrors + r1.report.totals.conversionErrors,
+    );
+
+    // deterministic
+    expect(r1.manifest).toEqual(r2.manifest);
+    expect(r1.report.totals).toEqual(r2.report.totals);
+  });
+
   it('preserves non-empty author body content (no silent drop)', async () => {
     const { documents } = await discoverSources({
       rootDir: root,

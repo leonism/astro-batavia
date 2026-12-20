@@ -52,15 +52,15 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
   for (const cand of translationCandidates) {
     for (const c of cand.collisions) {
       const diag = {
-        sourcePath: c.dropped.sourceId,
+        sourcePath: c.dropped.sourcePath,
         locale: c.locale,
         slug: c.dropped.slug,
         construct: 'translation-collision',
         severity: 'error' as const,
-        reason: `Translation candidate collision for key "${cand.key}" locale ${c.locale}; kept ${c.kept.sourceId}, dropped ${c.dropped.sourceId}`,
+        reason: `Translation candidate collision for key "${cand.key}" locale ${c.locale}; kept ${c.kept.sourcePath} (${c.kept.sourceId}), conflicted ${c.dropped.sourcePath} (${c.dropped.sourceId})`,
         remediation: 'Review candidate grouping manually; do not auto-link translations.',
       };
-      const entry = normalized.find((n) => n.normalized?.sourceId === c.dropped.sourceId);
+      const entry = normalized.find((n) => n.normalized?.sourcePath === c.dropped.sourcePath);
       if (entry) {
         entry.diagnostics.push(diag);
         entry.blocked = true;

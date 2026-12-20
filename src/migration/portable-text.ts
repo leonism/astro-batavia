@@ -77,9 +77,23 @@ export function convertBodyToPortableText(
       construct: 'markdown-parse',
       severity: 'error',
       reason: `AST parse failed: ${err instanceof Error ? err.message : String(err)}`,
-      remediation: 'Fix Markdown/MDX syntax.',
+      remediation: 'Fix Markdown/MDX syntax or remove unsupported construct.',
     });
-    return { body: [], diagnostics, blocked: true };
+    return {
+      verifiedPortableText: [],
+      intermediateNodes: [
+        {
+          _type: 'intermediate.rawBody',
+          _key: key(),
+          source: markdown,
+          originalConstruct: 'raw-body',
+          verifiedEmDashSchema: false,
+          reason: 'AST parse failed; original body preserved for manual recovery.',
+        },
+      ],
+      diagnostics,
+      blocked: true,
+    };
   }
 
   // detect unsupported/problem constructs

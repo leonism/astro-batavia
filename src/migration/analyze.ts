@@ -29,18 +29,20 @@ export function buildManifest(
       const locale = normalized?.contentType === 'post' ? normalized.locale : undefined;
       return {
         sourceId: normalized?.sourceId ?? `${contentType}:${source.relativePath}`,
-        contentType,
+        contentType: contentType as 'post' | 'author',
         locale,
         slug,
         sourcePath: source.relativePath,
         sourceHash: source.sourceHash,
         normalizedPayloadHash: normalized ? payloadHash(normalized) : '',
-        validationStatus: diagnostics.some((d) => d.severity === 'error') ? 'invalid' : 'valid',
-        conversionStatus: blocked ? 'blocked' : 'converted',
+        validationStatus: (diagnostics.some((d) => d.severity === 'error')
+          ? 'invalid'
+          : 'valid') as 'invalid' | 'valid',
+        conversionStatus: (blocked ? 'blocked' : 'converted') as 'blocked' | 'converted',
         diagnostics: [...diagnostics].sort((a, b) =>
           (a.severity + a.construct + a.reason).localeCompare(b.severity + b.construct + b.reason),
         ),
-        migrationStatus: 'pending',
+        migrationStatus: 'pending' as const,
       };
     })
     .sort((a, b) => a.sourcePath.localeCompare(b.sourcePath));
@@ -146,7 +148,7 @@ export function buildTranslationCandidates(posts: NormalizedPost[]): Translation
       verified: false as const,
     };
     const entry = {
-      sourcePath: post.sourceId,
+      sourcePath: post.sourcePath,
       sourceId: post.sourceId,
       slug: post.slug,
       title: post.title,
@@ -160,8 +162,8 @@ export function buildTranslationCandidates(posts: NormalizedPost[]): Translation
         reason: 'duplicate-locale-key',
       });
       existing.inconsistent.push(`collision:${post.locale}:${prev.slug}<>${entry.slug}`);
-      // keep deterministic: keep lexicographically first sourceId/slug
-      if ((entry.slug + entry.sourceId).localeCompare(prev.slug + prev.sourceId) < 0) {
+      // keep deterministic: keep lexicographically first repo source path
+      if ((entry.sourcePath + entry.sourceId).localeCompare(prev.sourcePath + prev.sourceId) < 0) {
         existing.locales[post.locale] = entry;
         existing.collisions[existing.collisions.length - 1] = {
           locale: post.locale,

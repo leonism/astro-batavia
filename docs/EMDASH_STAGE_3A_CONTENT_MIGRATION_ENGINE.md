@@ -49,22 +49,28 @@ Outputs (deterministic):
 
 Exit code: non-zero when invalid/blocked documents exist.
 
-## Supported conversions
+## Supported conversions (verified Portable Text blocks)
 
 - Frontmatter YAML (proper parser), required-field validation.
 - Markdown/MDX AST parse (`remark-parse`, `remark-gfm`, `remark-frontmatter`, `remark-mdx`).
-- Paragraphs, headings, blockquotes, ordered/unordered lists (nested), links, bold/italic, inline code, fenced code blocks (language + source preserved), images (image references).
+- Paragraphs, headings, blockquotes, ordered/unordered lists (nested), links, bold/italic, inline code.
 - Unicode/Japanese preserved.
 - Unknown frontmatter fields preserved and warned.
+
+## Preserved but unverified intermediate content (NOT import-ready Portable Text)
+
+- Fenced code blocks -> `intermediate.codeBlock` (source + language preserved, `verifiedEmDashSchema:false`).
+- Standalone images -> `intermediate.imageReference` (URL/path + alt preserved, `verifiedEmDashSchema:false`).
+- AST parse-failure body -> `intermediate.rawBody` (original source preserved, `verifiedEmDashSchema:false`).
+- Blocking behavior: each emits explicit error diagnostic and marks document `blocked` (non-zero dry-run exit). No silent drop. Verify target EmDash schemas before import/mapping.
 
 ## Unsupported / blocked (diagnostic, no silent drop)
 
 - MDX import/export, JSX elements/expressions.
 - Raw HTML.
-- Tables, GFM task-list checkbox state, footnotes, math, reference-style definitions (not verified/supported).
-- Footnotes/reference links/math.
+- Tables, GFM task-list checkbox state, footnotes, math, reference-style definitions/links/images.
 - Inline images inside text blocks.
-  Diagnostic fields: source file, locale, slug, construct, location, severity, reason, remediation. Severity `error` => blocked.
+- Diagnostic fields: source file, locale, slug, construct, location, severity, reason, remediation. Severity `error` => blocked.
 
 ## Manifest / IDs / idempotency
 
@@ -81,8 +87,9 @@ Exit code: non-zero when invalid/blocked documents exist.
 
 ## Known limitations
 
-- No remote EmDash writes, no R2 upload.
-- Translation groups are candidates only (human verification required).
-- Table/MDX/HTML content blocked until explicit mapping exists.
+- No remote EmDash writes, no R2 upload performed by this engine.
+- Translation groups are candidates only (human verification required). Collisions are detected/blocked; no silent overwrite.
+- Code-block/image EmDash PT target schemas unverified; preserved as intermediate nodes and blocked until schema verification + mapping.
+- Table/MDX/HTML/footnote/math/reference-style content blocked until explicit mapping exists.
 - Author refs validated by name/slug match; no CMS user merge.
 - `translationKey` and other unmapped frontmatter preserved as unknown (not discarded). Author bodies preserved; non-empty bodies warned for mapping review.

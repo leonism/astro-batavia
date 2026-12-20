@@ -68,12 +68,23 @@ export interface IntermediateImageReference {
   verifiedEmDashSchema: false;
 }
 
+export interface IntermediateRawBody {
+  _type: 'intermediate.rawBody';
+  _key: string;
+  source: string;
+  originalConstruct: 'raw-body';
+  verifiedEmDashSchema: false;
+  reason: string;
+}
+
 export type VerifiedPortableTextNode = PortableTextBlock;
-export type IntermediateMigrationNode = IntermediateCodeBlock | IntermediateImageReference;
+export type IntermediateMigrationNode =
+  IntermediateCodeBlock | IntermediateImageReference | IntermediateRawBody;
 export type MigrationBodyNode = VerifiedPortableTextNode | IntermediateMigrationNode;
 
 export interface NormalizedPost {
   sourceId: string;
+  sourcePath: string;
   contentType: 'post';
   locale: string;
   slug: string;
@@ -110,6 +121,7 @@ export interface NormalizedPost {
 
 export interface NormalizedAuthor {
   sourceId: string;
+  sourcePath: string;
   contentType: 'author';
   locale?: string;
   slug: string;

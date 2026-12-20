@@ -94,6 +94,7 @@ function normalizePost(doc: SourceDocument): NormalizedResult {
 
   const normalized: NormalizedPost = {
     sourceId: `post:${locale ?? 'unknown'}:${slug ?? doc.relativePath}`,
+    sourcePath: doc.relativePath,
     contentType: 'post',
     locale: locale ?? 'unknown',
     slug: slug ?? doc.relativePath,
@@ -190,6 +191,7 @@ function normalizeAuthor(doc: SourceDocument): NormalizedResult {
 
   const normalized: NormalizedAuthor = {
     sourceId: `author:${slug}`,
+    sourcePath: doc.relativePath,
     contentType: 'author',
     slug,
     name: asString(fm.name),
