@@ -49,6 +49,14 @@ export interface PortableTextBlock {
   level?: number;
 }
 
+/** EmDash 1.8.0 portable-text renderer/parser supports _type:'code' with language+code. */
+export interface PortableTextCodeBlock {
+  _type: 'code';
+  _key: string;
+  language?: string;
+  code: string;
+}
+
 export interface IntermediateCodeBlock {
   _type: 'intermediate.codeBlock';
   _key: string;
@@ -77,7 +85,7 @@ export interface IntermediateRawBody {
   reason: string;
 }
 
-export type VerifiedPortableTextNode = PortableTextBlock;
+export type VerifiedPortableTextNode = PortableTextBlock | PortableTextCodeBlock;
 export type IntermediateMigrationNode =
   IntermediateCodeBlock | IntermediateImageReference | IntermediateRawBody;
 export type MigrationBodyNode = VerifiedPortableTextNode | IntermediateMigrationNode;

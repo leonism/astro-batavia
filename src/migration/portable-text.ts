@@ -189,7 +189,7 @@ export function convertBodyToPortableText(
 
   const blocked = diagnostics.some((d) => d.severity === 'error');
   const verifiedPortableText = body.filter(
-    (n): n is VerifiedPortableTextNode => n._type === 'block',
+    (n): n is VerifiedPortableTextNode => n._type === 'block' || n._type === 'code',
   );
   const intermediateNodes = body.filter((n): n is IntermediateMigrationNode =>
     n._type.startsWith('intermediate.'),
@@ -280,26 +280,58 @@ function convertBlock(
     case 'list':
       convertList(node as List, out, diagnostics, opts, key, markKey, 1);
       return;
-    case 'code':
-      addDiag(
-        diagnostics,
-        opts,
-        'unverified-pt-code-block',
-        'error',
-        'Fenced code block mapped to custom `codeBlock` node; EmDash target schema not verified in this repo.',
-        node,
-        'Verify EmDash code block schema before import; original source preserved in node.',
-      );
-      out.push({
-        _type: 'intermediate.codeBlock',
-        _key: key(),
-        language: node.lang || undefined,
-        code: node.value ?? '',
-        source: node.value ?? '',
-        originalConstruct: 'code',
-        verifiedEmDashSchema: false,
-      });
+    case 'code': {
+      // EmDash 1.8.0 portable-text parser/renderer supports {_type:'code', language?, code}.
+      // Verified from package dist/portable-text-*.mjs (markdownToPortableText/portableTextToMarkdown).
+      const codeNode: any = node;
+      if (typeof codeNode.value !== 'string') {
+        addDiag(
+          diagnostics,
+          opts,
+          'unsupported-code-block',
+          'error',
+          'Code block value is not a string; cannot convert safely.',
+          node,
+          'Keep document blocked until source code block is valid.',
+        );
+        out.push({
+          _type: 'intermediate.codeBlock',
+          _key: key(),
+          language: codeNode.lang || undefined,
+          code: String(codeNode.value ?? ''),
+          source: String(codeNode.value ?? ''),
+          originalConstruct: 'code',
+          verifiedEmDashSchema: false,
+        });
+        return;
+      }
+      if (codeNode.meta) {
+        // meta not represented in verified EmDash code schema; block to avoid loss.
+        addDiag(
+          diagnostics,
+          opts,
+          'unsupported-code-block-meta',
+          'error',
+          'Code fence meta is not representable in verified EmDash code block schema; blocked to avoid metadata loss.',
+          node,
+          'Remove meta or extend verified schema mapping before import.',
+        );
+        out.push({
+          _type: 'intermediate.codeBlock',
+          _key: key(),
+          language: codeNode.lang || undefined,
+          code: codeNode.value,
+          source: codeNode.value,
+          originalConstruct: 'code',
+          verifiedEmDashSchema: false,
+        });
+        return;
+      }
+      const block: any = { _type: 'code', _key: key(), code: codeNode.value };
+      if (codeNode.lang) block.language = codeNode.lang;
+      out.push(block);
       return;
+    }
     case 'thematicBreak':
       addDiag(
         diagnostics,

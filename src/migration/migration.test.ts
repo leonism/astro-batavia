@@ -39,7 +39,7 @@ describe('migration engine', () => {
     );
   });
 
-  it('converts markdown AST to verified PT and keeps fenced code as intermediate node with blocking diagnostic', async () => {
+  it('converts markdown AST to verified PT and converts fenced code to EmDash code block', async () => {
     const { documents } = await discoverSources({
       rootDir: fx,
       blogDir: path.join(fx, 'blog'),
@@ -47,28 +47,19 @@ describe('migration engine', () => {
     });
     const doc = documents.find((d) => d.relativePath.endsWith('/en/valid-post.mdx'))!;
     const res = normalizeDocument(doc);
-    expect(
-      res.diagnostics.some(
-        (d: any) => d.construct === 'unverified-pt-code-block' && d.severity === 'error',
-      ),
-    ).toBe(true);
-    expect(res.blocked).toBe(true);
+    expect(res.diagnostics.some((d: any) => d.construct === 'unverified-pt-code-block')).toBe(false);
+    expect(res.blocked).toBe(false);
     const post = res.document as any;
+    expect(post.intermediateNodes.some((n: any) => n._type === 'intermediate.codeBlock')).toBe(false);
     const body = post.verifiedPortableText;
-    expect(
-      post.intermediateNodes.some(
-        (n: any) =>
-          n._type === 'intermediate.codeBlock' &&
-          n.verifiedEmDashSchema === false &&
-          n.language === 'js' &&
-          n.code.includes('console.log') &&
-          n.source.includes('console.log'),
-      ),
-    ).toBe(true);
-    expect(body.every((n: any) => n._type === 'block')).toBe(true);
     expect(body.some((n: any) => n.style === 'h1')).toBe(true);
     expect(body.some((n: any) => n.listItem === 'bullet')).toBe(true);
     expect(body.some((n: any) => n.listItem === 'number')).toBe(true);
+    const code = body.find((n: any) => n._type === 'code');
+    expect(code).toBeTruthy();
+    expect(code.language).toBe('js');
+    expect(code.code).toContain('console.log("hi")');
+    expect(code._key).toBeTruthy();
     const para = body.find(
       (n: any) =>
         n.style === 'normal' && n.children?.some((c: any) => String(c.text).includes('bold')),
@@ -363,10 +354,10 @@ describe('migration engine', () => {
       expect(r.report.totals.byLocale.unknown).toBe(23);
       expect(r.report.totals.duplicateIdentifiers).toBe(0);
       expect(r.report.totals.missingAuthorReferences).toBe(0);
-      // code fences exist in real repo => unverified mapping diagnostics are expected
-      expect(r.report.totals.unsupportedConstructs).toBeGreaterThan(0);
-      expect(r.report.totals.blocked).toBeGreaterThan(0);
-      expect(r.report.totals.invalid).toBe(r.report.totals.blocked); // blocked docs are invalid
+      // Stage 3D-1: fenced code blocks verified against EmDash 1.8.0 code PT schema.
+      // No unverified-pt-code-block diagnostics remain.
+      expect(r.report.diagnostics.some((d: any) => d.construct === 'unverified-pt-code-block')).toBe(false);
+      expect(r.report.totals.invalid).toBe(r.report.totals.blocked);
       expect(r.report.totals.converted).toBe(89 - r.report.totals.blocked);
       expect(r.manifest.entries.length).toBe(89);
       expect(new Set(r.manifest.entries.map((e) => e.sourceId)).size).toBe(89);
@@ -391,7 +382,7 @@ describe('migration engine', () => {
       const r2 = await runMigrationDryRun({ rootDir: root, outDir: out });
       expect(r2.manifest).toEqual(r.manifest);
       // exit code must reflect blocking state
-      expect(r.exitCode).toBe(1);
+      expect(r.exitCode).toBe(r.report.totals.blocked > 0 || r.report.totals.invalid > 0 ? 1 : 0);
     },
   );
 
@@ -513,6 +504,64 @@ describe('migration engine', () => {
     // deterministic
     expect(r1.manifest).toEqual(r2.manifest);
     expect(r1.report.totals).toEqual(r2.report.totals);
+  });
+
+  it('converts fenced code blocks to verified EmDash code PT (language/content preserved)', () => {
+    const md = [
+      '```js',
+      'const x = 1;',
+      'console.log(x < 2 && x > 0);',
+      '```',
+      '',
+      '```typescript',
+      "type A = { x: string };",
+      '```',
+      '',
+      '```json',
+      '{"a":[1,2],"b":"<>&"}',
+      '```',
+      '',
+      '```html',
+      '<div class="x">&amp;</div>',
+      '```',
+      '',
+      '```css',
+      '.x { color: red; }',
+      '```',
+      '',
+      '```',
+      'plain fence no lang',
+      'line2',
+      '```',
+      '',
+      '```unknownlang',
+      'weird chars: `~!@#$%^&*()_+{}|:"<>?\\n\\t',
+      '```',
+      '',
+      '```',
+      '```',
+    ].join('\n');
+    const res = convertBodyToPortableText(md, { sourcePath: 'x.md', extension: '.md' });
+    expect(res.blocked).toBe(false);
+    expect(res.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    expect(res.intermediateNodes.length).toBe(0);
+    const codes = res.verifiedPortableText.filter((n: any) => n._type === 'code') as any[];
+    expect(codes.map((c) => c.language)).toEqual(['js', 'typescript', 'json', 'html', 'css', undefined, 'unknownlang', undefined]);
+    expect(codes[0].code).toBe('const x = 1;\nconsole.log(x < 2 && x > 0);');
+    expect(codes[2].code).toBe('{"a":[1,2],"b":"<>&"}');
+    expect(codes[3].code).toContain('<div class="x">&amp;</div>');
+    expect(codes[5].code).toBe('plain fence no lang\nline2');
+    expect(codes[6].code).toContain('weird chars');
+    expect(codes[7].code).toBe('');
+    expect(codes[0].code.endsWith(';')).toBe(true);
+  });
+
+  it('blocks code fence with meta (unsupported metadata) without discarding code', () => {
+    const md = '```js title="x"\nconsole.log(1)\n```';
+    const res = convertBodyToPortableText(md, { sourcePath: 'x.md', extension: '.md' });
+    expect(res.blocked).toBe(true);
+    expect(res.diagnostics.some((d) => d.construct === 'unsupported-code-block-meta' && d.severity === 'error')).toBe(true);
+    expect(res.intermediateNodes.some((n: any) => n._type === 'intermediate.codeBlock' && n.code.includes('console.log(1)'))).toBe(true);
   });
 
   it('preserves non-empty author body content (no silent drop)', async () => {
