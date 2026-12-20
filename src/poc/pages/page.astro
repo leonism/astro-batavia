@@ -6,7 +6,7 @@ let entry: any = null;
 let error: string | null = null;
 try {
   if (slug) {
-    const result = await getEmDashEntry('pages', { slug });
+    const result = await getEmDashEntry('pages', slug);
     entry = result?.entry ?? null;
     error = result?.error ? String(result.error) : null;
   }

@@ -1,0 +1,122 @@
+name: EmDash Stage 1 Runtime
+
+# Isolated Stage 1 proof-of-concept validation. No production deploy, no
+# Cloudflare credentials, no remote D1/R2/DNS. Everything runs against local
+# workerd/miniflare bindings on the runner.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: emdash-stage-1-runtime-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Linux Worker runtime validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CI: 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Record toolchain versions
+        run: |
+          node -v
+          npm -v
+          echo "node=$(node -v) npm=$(npm -v)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean install from package-lock.json
+        run: npm ci
+
+      - name: Default static build
+        run: npm run build:only
+
+      # The PoC needs two files that are deliberately kept out of the default
+      # tree: src/live.config.ts (breaks the static build) and cloudflare.config.ts
+      # (gets auto-detected by Cloudflare Pages). Create them only in this
+      # throwaway runner, and never overwrite an existing file.
+      - name: Prepare isolated PoC runtime config
+        run: |
+          set -euo pipefail
+          test -f src/poc/live.config.ts
+          test -f cloudflare.poc.config.ts
+          if [ -e src/live.config.ts ]; then
+            echo "::error::src/live.config.ts already exists; refusing to overwrite"
+            exit 1
+          fi
+          if [ -e cloudflare.config.ts ]; then
+            echo "::error::cloudflare.config.ts already exists; refusing to overwrite"
+            exit 1
+          fi
+          cp src/poc/live.config.ts src/live.config.ts
+          cp cloudflare.poc.config.ts cloudflare.config.ts
+
+      - name: PoC server build with PoC Worker config
+        run: npx astro build --config astro.poc.config.mjs
+
+      - name: Start PoC dev runtime and run HTTP/CMS smoke tests
+        run: |
+          set -euo pipefail
+          npm run dev -- --config astro.poc.config.mjs > /tmp/emdash-dev.log 2>&1 &
+          echo $! > /tmp/emdash-dev.pid
+          POC_BASE_URL=http://127.0.0.1:5000 \
+            POC_EVIDENCE_PATH=emdash-runtime-evidence.json \
+            node scripts/emdash-poc-runtime-smoke.mjs
+
+      - name: Stop PoC dev runtime
+        if: always()
+        run: |
+          if [ -f /tmp/emdash-dev.pid ]; then
+            kill "$(cat /tmp/emdash-dev.pid)" 2>/dev/null || true
+          fi
+          pkill -f "astro dev" 2>/dev/null || true
+          rm -f src/live.config.ts cloudflare.config.ts
+          rm -f /tmp/emdash-dev.pid
+
+      - name: Show dev server log
+        if: always()
+        run: |
+          if [ -f /tmp/emdash-dev.log ]; then
+            echo '::group::astro dev log (tail)'
+            tail -n 500 /tmp/emdash-dev.log
+            echo '::endgroup::'
+          fi
+
+      - name: Publish gate summary
+        if: always()
+        run: |
+          if [ -f emdash-runtime-evidence.json ]; then
+            node -e '
+              const fs = require("node:fs");
+              const e = JSON.parse(fs.readFileSync("emdash-runtime-evidence.json", "utf8"));
+              const lines = ["## Stage 1 runtime gates", "", "| gate | value |", "| --- | --- |"];
+              for (const [name, value] of Object.entries(e.checks)) {
+                const detail = JSON.stringify(value).replaceAll("|", "\\|");
+                lines.push(`| ${name} | ${detail.length > 300 ? detail.slice(0, 300) + "…" : detail} |`);
+              }
+              lines.push("", `result: ${e.ok ? "PASS" : "FAIL"}`, "", "failures:", "```", JSON.stringify(e.failures, null, 2), "```");
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+            '
+          fi
+
+      - name: Upload runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emdash-stage-1-runtime-evidence
+          path: |
+            emdash-runtime-evidence.json
+            /tmp/emdash-dev.log
+          if-no-files-found: warn
+          retention-days: 14
