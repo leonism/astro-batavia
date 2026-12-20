@@ -9,7 +9,7 @@ This document defines the target Cloudflare staging/production architecture for 
 - Stage 0 (authoritative planning, on `dev`): `EMDASH_MIGRATION.md`, `EMDASH_ARCHITECTURE.md`, `EMDASH_CONTENT_MODEL.md`, `EMDASH_MIGRATION_MAPPING.md`, `EMDASH_ACCEPTANCE_CRITERIA.md`.
 - Stage 1 PR: [#130](https://github.com/leonism/astro-batavia/pull/130) (`codex/emdash-stage-1-poc` -> `dev`, open/unmerged, head `47ccfd8f388592c61236b6f9b6ba611a30727160`, reviewed 2026-12-20).
 - Verified Stage 1 CI evidence (Linux local workerd/miniflare emulation, not real Cloudflare): run [50591924047](https://github.com/leonism/astro-batavia/actions/runs/50591924047) PASS — `npm ci`, default static build (445 pages), PoC server build, Worker dev runtime health, D1 init/CRUD, R2 round-trip, EMDASH_ROOMS DO websocket, admin endpoint, draft/public isolation smoke, markdown negotiation `200 text/markdown`.
-- Not verified by Stage 1: real Cloudflare deployment, remote D1/R2/DO, Workers plan limits, production/staging DNS/routes, secrets management, cron in deployed Worker, Portable Text/blocks/locales/full admin workflow, content migration.
+- Not verified by Stage 1: real Cloudflare deployment, remote D1/R2/DO, Workers plan limits, production/staging DNS/routes, secrets management, cron in deployed Worker, backup/restore, Portable Text/blocks/locales/full admin workflow, content migration.
 
 ## 2. Target runtime architecture
 
@@ -19,39 +19,42 @@ Browser / bot
      -> D1 (EmDash content/config DB binding: DB)
      -> R2 (media objects binding: MEDIA)
      -> Durable Object EmDashRoom (co-editing rooms binding: EMDASH_ROOMS)
-     -> Cron Trigger (scheduled publish/tasks/backups/maintenance)
+     -> Cron Trigger (scheduled publishing / supported scheduled plugin tasks)
      -> Secrets/env (runtime only)
   -> Static/public assets served by Worker assets
 ```
 
 Responsibilities:
 
-| Component                   | Responsibility                                                                                       |
-| --------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Cloudflare Worker           | Astro server runtime, EmDash API/admin, route rendering, content negotiation, auth/session handling. |
-| D1                          | EmDash structured content, relations, settings, menus, redirects, taxonomy records.                  |
-| R2                          | Media objects; content stores references/URLs.                                                       |
-| Durable Object `EmDashRoom` | Real-time co-editing rooms (EmDash Cloudflare template/Stage 1 PoC).                                 |
-| Cron Trigger                | Scheduled publishing, plugin tasks, backups, maintenance (EmDash docs).                              |
-| Astro frontend              | Existing routes/templates/design system/SEO/schema/redirect behavior preserved.                      |
+| Component                   | Responsibility                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Cloudflare Worker           | Astro server runtime, EmDash API/admin, route rendering, content negotiation, auth/session handling.         |
+| D1                          | EmDash structured content, relations, settings, menus, redirects, taxonomy records.                          |
+| R2                          | Media objects; content stores references/URLs.                                                               |
+| Durable Object `EmDashRoom` | Real-time co-editing rooms (EmDash Cloudflare template/Stage 1 PoC).                                         |
+| Cron Trigger                | Scheduled publishing and supported scheduled plugin tasks per EmDash docs. **Not a D1/R2 backup mechanism.** |
+| Astro frontend              | Existing routes/templates/design system/SEO/schema/redirect behavior preserved.                              |
 
 ## 3. Verified configuration baseline (sources)
 
 Checked 2026-12-20.
 
-| Fact                                                                                                                                                                        | Evidence                                                                                         |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| EmDash is Astro integration; Cloudflare path uses D1 + R2 + Workers.                                                                                                        | EmDash README/template; https://docs.emdashcms.com/deployment/cloudflare/                        |
-| Astro app requires `output: "server"`, `adapter: cloudflare()`, `react()` integration, `emdash({ database: d1({binding:"DB"}), storage: r2({binding:"MEDIA"}) })`.          | EmDash Cloudflare docs; Stage 1 PoC.                                                             |
-| Worker entrypoint re-exports `EmDashWorker` default, `EmDashRoom`, `EmDashRoomSite`, `PluginBridge` from `@emdash-cms/cloudflare/worker`.                                   | EmDash Cloudflare docs; template `src/worker.ts`.                                                |
-| Cloudflare config includes `nodejs_compat`, D1 `DB`, R2 `MEDIA`, DO `EMDASH_ROOMS` (export `EmDashRoom`, sqlite storage class), cron trigger.                               | EmDash docs/template/Stage 1 PoC.                                                                |
-| Cron runs scheduled publishing/plugin tasks/backups/maintenance; missing cron or missing scheduled handler breaks scheduled publishing.                                     | EmDash Cloudflare docs "Scheduled publishing".                                                   |
-| `EmDashRoomSite` must be exported for co-editing rooms to load/save entries.                                                                                                | EmDash Cloudflare docs troubleshooting/co-editing.                                               |
-| Site import/export needs Workers Paid (Free 10ms CPU unsuitable for media hashing); larger transfers may need higher CPU limit.                                             | EmDash Cloudflare docs "Site import and export".                                                 |
-| Auto migrations apply on first request by default; large content migrations left to `emdash migrate` and worker answers 503 until applied.                                  | EmDash Cloudflare docs "Build and deploy".                                                       |
-| Secrets must not be in config/source/import.meta.env; Worker secrets via `cf`/`wrangler secret put`; `EMDASH_ENCRYPTION_KEY` encrypts plugin secrets and must be backed up. | EmDash Cloudflare docs "Worker secrets" / "Secrets and key management" link.                     |
-| Preview/staging must not point at production DB/bucket; previews have special caveats (shared resources, cron not run on Worker Previews, public setup wizard risk).        | EmDash Cloudflare docs "Preview deployments".                                                    |
-| Astro on Workers: static assets via assets; SSR via `@astrojs/cloudflare` adapter; Node requirements for Astro 7.x >= 22.12.0. Repo currently uses Node >=24.               | https://developers.cloudflare.com/workers/framework-guides/web-apps/astro/ (checked 2026-12-20). |
+| Fact                                                                                                                                                                                                                           | Evidence                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| EmDash is Astro integration; Cloudflare path uses D1 + R2 + Workers.                                                                                                                                                           | EmDash README/template; https://docs.emdashcms.com/deployment/cloudflare/                         |
+| Astro app requires `output: "server"`, `adapter: cloudflare()`, `react()` integration, `emdash({ database: d1({binding:"DB"}), storage: r2({binding:"MEDIA"}) })`.                                                             | EmDash Cloudflare docs; Stage 1 PoC.                                                              |
+| Worker entrypoint re-exports `EmDashWorker` default, `EmDashRoom`, `EmDashRoomSite`, `PluginBridge` from `@emdash-cms/cloudflare/worker`.                                                                                      | EmDash Cloudflare docs; template `src/worker.ts`.                                                 |
+| Cloudflare config includes `nodejs_compat`, D1 `DB`, R2 `MEDIA`, DO `EMDASH_ROOMS` (export `EmDashRoom`, sqlite storage class), cron trigger.                                                                                  | EmDash docs/template/Stage 1 PoC.                                                                 |
+| EmDash docs state: "The Cron Trigger runs scheduled publishing, plugin tasks, backups, and maintenance." Scheduled publishing requires Cron Trigger + `scheduled` handler.                                                     | EmDash Cloudflare docs "Scheduled publishing" / "Configure bindings" (checked 2026-12-20).        |
+| **Backup implication (planning):** EmDash cron may run EmDash maintenance tasks, but this does not replace an explicit D1/R2 backup/restore plan. D1 and R2 backup mechanisms must be documented/verified separately (see §8). | Inference from EmDash docs + Cloudflare product separation; owner verification required.          |
+| `EmDashRoomSite` must be exported for co-editing rooms to load/save entries.                                                                                                                                                   | EmDash Cloudflare docs troubleshooting/co-editing.                                                |
+| Site import/export needs Workers Paid (Free 10ms CPU unsuitable for media hashing); larger transfers may need higher CPU limit.                                                                                                | EmDash Cloudflare docs "Site import and export".                                                  |
+| Auto migrations apply on first request by default; large content migrations left to `emdash migrate` and worker answers 503 until applied.                                                                                     | EmDash Cloudflare docs "Build and deploy".                                                        |
+| Secrets must not be in config/source/import.meta.env; Worker secrets via `cf`/`wrangler secret put`; `EMDASH_ENCRYPTION_KEY` encrypts plugin secrets and must be backed up.                                                    | EmDash Cloudflare docs "Worker secrets" / "Secrets and key management" link.                      |
+| Preview/staging must not point at production DB/bucket; previews have special caveats (shared resources, cron not run on Worker Previews, public setup wizard risk).                                                           | EmDash Cloudflare docs "Preview deployments".                                                     |
+| Astro on Workers: static assets via assets; SSR via `@astrojs/cloudflare` adapter; Node requirements for Astro 7.x >= 22.12.0. Repo currently uses Node >=24.                                                                  | https://developers.cloudflare.com/workers/framework-guides/web-apps/astro/ (checked 2026-12-20).  |
+| Stage 1 PoC toolchain evidence: `cf@^1.1.0` dev dependency and `cloudflare.config.ts` using `cf/config`; no real deploy command executed in Stage 1.                                                                           | PR #130 / `origin/codex/emdash-stage-1-poc` `package.json`, `cloudflare.poc.config.ts`, workflow. |
+| EmDash CF docs (v15 + `cloudflare.config.ts`) show deploy path: `pnpm build` then `pnpm exec cf deploy --prebuilt`; mode-based preview uses `astro build --mode preview` and `cf deploy --prebuilt --mode preview`.            | EmDash Cloudflare docs "Build and deploy" / "Preview deployments" (checked 2026-12-20).           |
 
 ## 4. Environment topology (required)
 
@@ -63,7 +66,7 @@ No staging or production Cloudflare resources exist in this repo. Names below ar
 | D1                        | `astro-batavia-staging`                    | `astro-batavia-prod`                | Dedicated; never shared.                                |
 | R2                        | `astro-batavia-staging-media`              | `astro-batavia-prod-media`          | Dedicated; never shared.                                |
 | DO binding `EMDASH_ROOMS` | staging Worker export                      | production Worker export            | Environment-local.                                      |
-| Cron                      | staging schedule (explicit)                | production schedule (explicit)      | Separate; verify both.                                  |
+| Cron                      | staging schedule (explicit)                | production schedule (explicit)      | Separate; verify both. Cron is not backup.              |
 | Secrets                   | staging-only                               | production-only                     | No reuse; no source control.                            |
 | `EMDASH_ENCRYPTION_KEY`   | independent, backed up                     | independent, backed up              | Never reuse across envs without explicit rotation plan. |
 | Deploy workflow           | explicit staging workflow, manual approval | separately authorized prod workflow | No automatic production deploy in this stage.           |
@@ -90,42 +93,70 @@ Application-level binding names (match EmDash adapters/PoC):
 
 Config files (target, not created as production config in Stage 2A):
 
-| File                                       | Role                                                                                                |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `astro.config.mjs` (future Stage 3+)       | Production server config with cloudflare adapter + emdash; preserves existing site behavior.        |
-| `cloudflare.config.ts` or `wrangler.jsonc` | Worker/bindings/triggers/vars; v15 cf config path preferred only after verified toolchain decision. |
-| `src/worker.ts`                            | Exports `EmDashWorker` default + `EmDashRoom` + `EmDashRoomSite` + `PluginBridge`.                  |
-| `src/live.config.ts`                       | EmDash live collection loader for CMS-backed routes.                                                |
+| File                                     | Role                                                                                                     |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `astro.config.mjs` (future Stage 3+)     | Production server config with cloudflare adapter + emdash; preserves existing site behavior.             |
+| `cloudflare.config.ts` (future Stage 3+) | Mode-based CF config (`staging`/`production`) with dedicated Worker/D1/R2/DO names; no shared resources. |
+| `src/worker.ts`                          | Exports `EmDashWorker` default + `EmDashRoom` + `EmDashRoomSite` + `PluginBridge`.                       |
+| `src/live.config.ts`                     | EmDash live collection loader for CMS-backed routes.                                                     |
 
 Do not copy `astro.poc.config.mjs` / `cloudflare.poc.config.ts` into production paths without a deliberate Stage 3 change review.
 
 ## 6. Deployment model
+
+### Workflow note (verified)
+
+Current workflows target `main` (`static.yml` deploys Pages on push to `main`; PR checks/lighthouse trigger on PRs to `main`). EmDash migration PRs target `dev`. A staging Cloudflare workflow must be explicitly designed for the chosen branch/environment model and must not reuse the Pages production path.
+
+### Toolchain decision (resolved for Stage 2A planning)
+
+Selected toolchain: **Cloudflare CLI `cf` (npm package `cf`) + `cloudflare.config.ts` (`cf/config`)** — the same toolchain family declared by Stage 1 PoC (`cf@^1.1.0`) and documented by EmDash for `@astrojs/cloudflare` v15.
+
+Not selected: Wrangler-first workflow, mixed `cf`/Wrangler commands, or Pages deploy path.
+
+Unresolved implementation details (must be verified before execution): exact pinned `cf` version for Stage 3, whether `cf deploy --prebuilt` is the correct upload mode for the final Astro v7/adapter output in this repo, and CI authentication mechanism. These require a staging-account dry run; do not guess.
+
+### Staging build/deploy commands (proposed, unverified until staging dry run)
+
+Preconditions (all required):
+
+- Staging Cloudflare resources exist and are named/IDed only for staging.
+- `cloudflare.config.ts` is mode-based and contains a `staging` mode that references only staging Worker/D1/R2/DO names.
+- CI uses staging-scoped `CLOUDFLARE_API_TOKEN` (or equivalent CF auth) from GitHub staging environment secrets; no production token available to staging job.
+- No production config mode/name is selected.
+
+Build (staging):
+
+```sh
+npm ci
+npx astro build --config astro.staging.config.mjs --mode staging
+```
+
+Pre-deploy guard (required):
+
+```sh
+test -f cloudflare.config.ts
+node -e "const fs=require('fs');const s=fs.readFileSync('cloudflare.config.ts','utf8');if(!s.includes('astro-batavia-staging')){console.error('missing staging worker name');process.exit(1)};if(s.includes('astro-batavia-prod')){console.error('prod name present in staging config');process.exit(1)}"
+```
+
+Deploy (staging, proposed):
+
+```sh
+npx cf@<PINNED_VERIFIED_VERSION> deploy --prebuilt --mode staging
+```
+
+Notes:
+
+- `--mode staging` must correspond to the staging-only branch in `cloudflare.config.ts` (same mechanism documented by EmDash for `--mode preview`).
+- `--prebuilt` is the EmDash-documented v15 path; verify against the actual build output before first staging deploy.
+- The exact command is **not verified** against this repo's real Cloudflare account/resources. A dry run in an authorized staging account is required before marking this resolved.
+- Production deploy command must use `--mode production` only in a separately authorized production workflow with production-scoped credentials and manual approval. No production workflow is created in Stage 2A.
 
 ### Local development
 
 - Use Node version supported by Astro/Workers toolchain (repo >=24; Astro 7.x requires >=22.12.0 per CF Astro guide).
 - Run only isolated PoC/dev config. Do not switch default `astro.config.mjs` static build until Stage 3 migration plan is approved.
 - Local emulation is not staging proof.
-
-### Workflow note (verified)
-
-Current workflows target `main` (`static.yml` deploys Pages on push to `main`; PR checks/lighthouse trigger on PRs to `main`). EmDash migration PRs target `dev`. A staging Cloudflare workflow must be explicitly designed for the chosen branch/environment model and must not reuse the Pages production path.
-
-### Staging (future, separately authorized)
-
-Prerequisites before any staging provisioning:
-
-1. Infrastructure owner confirms Cloudflare account, zone/domain plan (or workers.dev only), Workers Paid/plan suitability, and permission to create Worker/D1/R2/DO resources.
-2. Dedicated staging resource names/IDs approved.
-3. Staging secrets created outside git (`EMDASH_ENCRYPTION_KEY`, auth/email/provider secrets as needed).
-4. Staging workflow reviewed; manual trigger/approval only.
-5. Rollback and backup procedure accepted.
-
-Deployment shape (proposed):
-
-- Build command: `npm ci && npx astro build --config <staging-config>` (exact config path decided in implementation stage).
-- Deploy command (v15 path): `pnpm/npm exec cf deploy --prebuilt` equivalent, only after owner-approved staging setup.
-- Verify: public page, `/_emdash/admin` login/setup, media upload/retrieve, cron tail, draft/public isolation, markdown negotiation, existing URL behavior for migrated/placeholder routes.
 
 ### Production (future, separately authorized)
 
@@ -141,21 +172,71 @@ Deployment shape (proposed):
 - Secrets: runtime secrets via CF secret store; never in git, logs, or `import.meta.env`.
 - Encryption key: `EMDASH_ENCRYPTION_KEY` backed up separately from D1 backup; rotation planned.
 - Least privilege: deploy token scoped to staging resources only for staging; production separate.
-- Observability: `wrangler/cf tail` or CF observability during verification; record deployment id/time.
-- Backups: D1 export/backups and R2 object backup/restore plan before production; staging reset procedure documented.
-- Rollback: redeploy previous known-good Worker version; keep DB migration/restore steps explicit.
+- Observability: `cf`/Wrangler-equivalent tail or CF observability during verification; record deployment id/time.
+- Backups: see §8. No backup is assumed tested.
 
-## 8. Rollback / recovery (minimum)
+## 8. Backup and disaster recovery (planning)
 
-| Scenario                  | Action                                                                                                |
-| ------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Bad staging deploy        | Redeploy previous staging build/version; do not touch prod.                                           |
-| Bad migration on staging  | Restore staging D1 from backup/export; never run destructive fix on prod.                             |
-| Secret leak suspicion     | Rotate affected secret/key per EmDash/CF procedure; assess encrypted data impact.                     |
-| Wrong env target          | Stop; verify bindings/resource IDs; rotate any exposed credentials.                                   |
-| Production issue (future) | Roll back Worker to last good version; disable cron if needed; restore DB only with approved runbook. |
+**No backup/restore has been tested.** All targets below are proposals pending owner approval.
 
-## 9. Explicit exclusions (Stage 2A)
+### 8.1 D1 (content/config database)
+
+| Item                 | Proposed value                                                                                                                                                            | Status                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Mechanism            | Cloudflare D1 export/backup capability (native CF feature) **or** scheduled `wrangler/cf d1 export` to controlled storage; exact method requires owner/plan verification. | Unverified — owner must confirm available CF plan/API/CLI path. |
+| Frequency            | At least daily; before every schema migration/import; before production deploy.                                                                                           | Proposed, not approved.                                         |
+| Retention            | 30 daily + 12 monthly (minimum proposal).                                                                                                                                 | Proposed, not approved.                                         |
+| Encryption           | Encrypted at rest in backup storage; access limited to backup owner/operators.                                                                                            | Proposed.                                                       |
+| Access control       | Least-privilege CF token for export; backup bucket/storage separate credentials.                                                                                          | Proposed.                                                       |
+| Ownership/monitoring | Named owner; alert on failed/missing backup job.                                                                                                                          | Unassigned.                                                     |
+| RPO target           | <= 24 hours (routine), 0 for pre-migration/pre-deploy manual export.                                                                                                      | Proposed, pending owner approval.                               |
+| RTO target           | <= 4 hours for staging restore drill; production RTO TBD by owner.                                                                                                        | Proposed, pending owner approval.                               |
+
+### 8.2 R2 (media objects)
+
+| Item                 | Proposed value                                                                                                                                                                                                                         | Status                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Mechanism            | R2 object versioning/lifecycle and/or scheduled copy to a separate backup bucket/account (native CF features where available; cross-bucket copy/sync may require managed job). Exact capability requires CF plan/feature verification. | Unverified — do not assume versioning/replication is enabled. |
+| Frequency            | Continuous versioning if enabled; otherwise scheduled incremental copy at least daily.                                                                                                                                                 | Proposed, not approved.                                       |
+| Retention            | Match or exceed D1 retention; media delete tombstones retained >= 30 days.                                                                                                                                                             | Proposed, not approved.                                       |
+| Encryption/access    | CF-managed encryption at rest; backup location encrypted; least-privilege access.                                                                                                                                                      | Proposed.                                                     |
+| Ownership/monitoring | Named owner; alert on failed sync/versioning gaps.                                                                                                                                                                                     | Unassigned.                                                   |
+
+### 8.3 D1/R2 consistency
+
+- D1 stores content records that reference R2 media objects/URLs. Backups are not atomic across D1 and R2.
+- Restore order: restore R2 media first (or ensure media snapshot is same-or-newer than D1 snapshot), then restore D1. This avoids published records pointing to missing media.
+- Consistency rule: a D1 restore point is valid only when every referenced media object exists in R2 backup/snapshot taken at or before/covering the same recovery window.
+- After restore, run integrity check: sample published posts/pages with media refs and verify HTTP/object existence.
+- Import/migration jobs must record timestamp and backup IDs for both D1 and R2.
+
+### 8.4 Restoration procedure (minimum)
+
+1. Freeze writes/deploys; disable cron if running.
+2. Identify target restore point (timestamp + D1 export + R2 snapshot/copy).
+3. Restore R2 objects to staging recovery bucket/namespace (never overwrite prod first).
+4. Restore D1 export to staging recovery DB.
+5. Run integrity check (record counts, sample content, media reference resolution).
+6. Validate admin login, draft/public isolation, markdown negotiation, key public routes.
+7. Only after staging recovery passes, plan production restore with owner approval.
+
+### 8.5 Staging restore drill (required before production)
+
+- Perform at least one restore drill on staging before any production migration.
+- Evidence required: backup IDs/timestamps, restore commands/log refs, integrity check results, media reference check, pass/fail decision, operator name/date.
+- No production migration until drill evidence is recorded.
+
+## 9. Rollback / recovery
+
+| Scenario                  | Action                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Bad staging deploy        | Redeploy previous staging build/version; do not touch prod.                                                 |
+| Bad migration on staging  | Restore staging D1/R2 per §8.4; never run destructive fix on prod.                                          |
+| Secret leak suspicion     | Rotate affected secret/key per EmDash/CF procedure; assess encrypted data impact.                           |
+| Wrong env target          | Stop; verify bindings/resource IDs; rotate any exposed credentials.                                         |
+| Production issue (future) | Roll back Worker to last good version; disable cron if needed; restore DB/media only with approved runbook. |
+
+## 10. Explicit exclusions (Stage 2A)
 
 - No merge of PR #130.
 - No Cloudflare resource creation/modification.
