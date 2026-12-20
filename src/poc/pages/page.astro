@@ -1,0 +1,25 @@
+---
+import { getEmDashEntry } from 'emdash';
+export const prerender = false;
+const { slug } = Astro.params;
+let entry: any = null;
+let error: string | null = null;
+try {
+  if (slug) {
+    const result = await getEmDashEntry('pages', slug);
+    entry = result?.entry ?? null;
+    error = result?.error ? String(result.error) : null;
+  }
+} catch (e: any) {
+  error = e?.message ?? String(e);
+}
+---
+<html lang="en">
+  <head><meta charset="utf-8" /><title>PoC Page</title></head>
+  <body>
+    <h1>PoC Page</h1>
+    {error && <p>Error: {error}</p>}
+    <p>Slug: {slug}</p>
+    <p>Found: {entry ? 'yes' : 'no'}</p>
+  </body>
+</html>

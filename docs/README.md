@@ -13,6 +13,7 @@ Stage 0 audit/planning docs (no application changes):
 - [`EMDASH_CONTENT_MODEL.md`](./EMDASH_CONTENT_MODEL.md) — posts/authors/pages models, blocks, PT, locales, taxonomies/menus/settings.
 - [`EMDASH_MIGRATION_MAPPING.md`](./EMDASH_MIGRATION_MAPPING.md) — source inventory/counts, field/route/media/SEO mapping, PT compatibility.
 - [`EMDASH_ACCEPTANCE_CRITERIA.md`](./EMDASH_ACCEPTANCE_CRITERIA.md) — measurable gates per phase.
+- [`EMDASH_STAGE_1_POC.md`](./EMDASH_STAGE_1_POC.md) — Stage 1 proof of concept: what was built, validated, blocked, and the go/no-go.
 
 ## Directory Structure
 
