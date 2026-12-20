@@ -1,6 +1,6 @@
 # EmDash Stage 2A — Infrastructure Architecture (Planning)
 
-Status: **planning only / no resources provisioned**. Date: 2026-12-20.
+Status: **planning only / no resources provisioned**. Owner decisions recorded: 2026-12-20.
 
 This document defines the target Cloudflare staging/production architecture for the EmDash migration. It does not authorize or execute provisioning, deployment, DNS changes, secret creation, or content migration.
 
@@ -58,7 +58,7 @@ Checked 2026-12-20.
 
 ## 4. Environment topology (required)
 
-No staging or production Cloudflare resources exist in this repo. Names below are conventions only; actual names/IDs require owner confirmation.
+No staging or production Cloudflare resources exist in this repo. Owner confirmed the Free plan and `workers.dev` for initial staging. Proposed resource names remain conventions pending availability checks; production domain/DNS remain out of scope.
 
 | Resource                  | Staging                                    | Production                          | Rule                                                    |
 | ------------------------- | ------------------------------------------ | ----------------------------------- | ------------------------------------------------------- |
@@ -136,8 +136,7 @@ Pre-deploy guard (required):
 
 ```sh
 test -f cloudflare.config.ts
-node -e "const fs=require('fs');const s=fs.readFileSync('cloudflare.config.ts','utf8');if(!s.includes('astro-batavia-staging')){console.error('missing staging worker name');process.exit(1)};if(s.includes('astro-batavia-prod')){console.error('prod name present in staging config');process.exit(1)}"
-```
+node -e "const fs=require('fs');const s=fs.readFileSync('cloudflare.config.ts','utf8');if(!s.includes('astro-batavia-staging')){console.error('missing staging worker name');process.exit(1)};if(s.includes('astro-batavia-prod')){console.error('prod name present in staging config');process.exit(1)}"```
 
 Deploy (staging, proposed):
 
@@ -177,9 +176,12 @@ Notes:
 
 ## 8. Backup and disaster recovery (planning)
 
-**No backup/restore has been tested.** All targets below are proposals pending owner approval.
+**No backup/restore has been tested.** Owner-approved recovery objectives are RPO <= 24 hours and RTO <= 1 business day. Backup mechanisms, frequency implementation, retention, and restore evidence remain unverified.
 
 ### 8.1 D1 (content/config database)
+
+- Cloudflare Free-plan D1 Time Travel provides a 7-day point-in-time recovery window. Treat this as a short recovery layer, not as the sole independent backup or as satisfying longer retention.
+- Independent D1 export backups are still required to meet the approved RPO and retention policy. The exact export/restore command and destination must be verified against the Free plan before implementation.
 
 | Item                 | Proposed value                                                                                                                                                            | Status                                                          |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -189,10 +191,12 @@ Notes:
 | Encryption           | Encrypted at rest in backup storage; access limited to backup owner/operators.                                                                                            | Proposed.                                                       |
 | Access control       | Least-privilege CF token for export; backup bucket/storage separate credentials.                                                                                          | Proposed.                                                       |
 | Ownership/monitoring | Named owner; alert on failed/missing backup job.                                                                                                                          | Unassigned.                                                     |
-| RPO target           | <= 24 hours (routine), 0 for pre-migration/pre-deploy manual export.                                                                                                      | Proposed, pending owner approval.                               |
-| RTO target           | <= 4 hours for staging restore drill; production RTO TBD by owner.                                                                                                        | Proposed, pending owner approval.                               |
+| RPO target           | <= 24 hours; take an additional verified backup before migrations and risky deployments.                                                                                  | Owner-approved objective; implementation pending.               |
+| RTO target           | Restore service within one business day.                                                                                                                                    | Owner-approved objective; restore drill pending.                |
 
 ### 8.2 R2 (media objects)
+
+- Do not assume native R2 object versioning or replication is available/enabled. Verify the chosen backup method and prove a restore before relying on it.
 
 | Item                 | Proposed value                                                                                                                                                                                                                         | Status                                                        |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -225,6 +229,13 @@ Notes:
 - Perform at least one restore drill on staging before any production migration.
 - Evidence required: backup IDs/timestamps, restore commands/log refs, integrity check results, media reference check, pass/fail decision, operator name/date.
 - No production migration until drill evidence is recorded.
+
+### 8.6 Ownership and governance
+
+- The account owner is accountable for encryption-key custody, backup/recovery policy, access approval, and accepting restore-drill results.
+- Routine backup execution, integrity checks, alerting, and restore automation should be implemented as documented technical operations. The owner is not expected to perform every routine backup manually.
+- Keep `EMDASH_ENCRYPTION_KEY` escrowed separately from D1 exports and R2 copies. Loss of this key may make encrypted plugin secrets unrecoverable.
+- Retention proposal (30 daily + 12 monthly) remains unapproved. Confirm storage cost, export capability, and restore duration before adopting it.
 
 ## 9. Rollback / recovery
 
