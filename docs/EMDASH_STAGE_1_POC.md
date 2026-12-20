@@ -53,7 +53,7 @@ Findings:
 - The PoC server build succeeds (Astro + Cloudflare adapter + EmDash integration) without launching workerd.
 - Local macOS 12.6.0 still cannot run workerd/miniflare (`miniflare` requires macOS 13.5+); that blocks only local runtime, not Linux CI.
 - `src/live.config.ts` is auto-discovered by Astro; leaving it in `src/` broke the default static build. It is kept at `src/poc/live.config.ts` and copied only into an isolated throwaway runner for PoC runs.
-- `src/middleware.ts` previously imported `jsdom` at module scope; `jsdom -> whatwg-url -> tr46` hits `require("punycode/")`, which the workerd bundle cannot resolve. Middleware now lazy-loads jsdom only for `Accept: text/markdown` negotiation and degrades to HTML when unavailable. This unblocked Worker startup.
+- `src/middleware.ts` previously imported `jsdom` at module scope; `jsdom -> whatwg-url -> tr46` hits `require("punycode/")`, which the workerd bundle cannot resolve. Middleware now lazy-loads jsdom only for `Accept: text/markdown` negotiation. If the DOM parser is unavailable (Worker runtime), it returns an explicit `501 text/plain` (not HTML/markdown) so the response format is not misrepresented; normal HTML requests are unaffected. Node/static builds keep the original markdown conversion path.
 
 ## 4. Installation instructions
 
@@ -116,12 +116,12 @@ Workflow: `.github/workflows/emdash-stage-1-runtime.yml` (`workflow_dispatch` + 
 
 Validated run: [50579582348](https://github.com/leonism/astro-batavia/actions/runs/50579582348) (commit `60054fa0ea702a5963b99c764419123d51970a0a`).
 
-| Gate | Result | Evidence |
-| --- | --- | --- |
-| Build success | PASS | `npm ci` clean install; default static build `445 page(s) built`; PoC server build completed with `astro.poc.config.mjs` / local Worker config. |
-| Runtime success | PASS | `/_emdash/api/health` returned `200` `{product:"emdash", version:"1.8.0"}` on local dev runtime (`node v24.24.0`, `npm 11.21.3`). |
-| CMS functional success | PASS | setup status `needsSetup:true` before bootstrap; dev bypass created admin (`dev@emdash.local`, role 50) and issued PAT; `/api/auth/me` resolved admin; schema listed `pages,posts`; draft post created (`201`), published (`200`), public `/poc` rendered published title; page entry created/published and `/poc/page/stage-1-runtime-page` rendered `Found: yes`; R2 upload/download SHA-256 matched (`a4bcd7...3443`, 1x1 PNG); `EMDASH_ROOMS` DO websocket upgrade opened then closed `4403 "No valid token"` (instantiated). |
-| Security validation success | PASS (smoke scope) | admin before setup redirected `302 -> /_emdash/admin/setup`; anonymous `GET /_emdash/api/content/posts` returned `401` before publish; draft title absent from public `/poc` before publish; second draft remained absent from public `/poc` after first publish while present in authenticated list; admin `/_emdash/admin/` served `200 text/html` after setup. Not a full security audit. |
+| Gate                        | Result             | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build success               | PASS               | `npm ci` clean install; default static build `445 page(s) built`; PoC server build completed with `astro.poc.config.mjs` / local Worker config.                                                                                                                                                                                                                                                                                                                                                                                   |
+| Runtime success             | PASS               | `/_emdash/api/health` returned `200` `{product:"emdash", version:"1.8.0"}` on local dev runtime (`node v24.24.0`, `npm 11.21.3`).                                                                                                                                                                                                                                                                                                                                                                                                 |
+| CMS functional success      | PASS               | setup status `needsSetup:true` before bootstrap; dev bypass created admin (`dev@emdash.local`, role 50) and issued PAT; `/api/auth/me` resolved admin; schema listed `pages,posts`; draft post created (`201`), published (`200`), public `/poc` rendered published title; page entry created/published and `/poc/page/stage-1-runtime-page` rendered `Found: yes`; R2 upload/download SHA-256 matched (`a4bcd7...3443`, 1x1 PNG); `EMDASH_ROOMS` DO websocket upgrade opened then closed `4403 "No valid token"` (instantiated). |
+| Security validation success | PASS (smoke scope) | admin before setup redirected `302 -> /_emdash/admin/setup`; anonymous `GET /_emdash/api/content/posts` returned `401` before publish; draft title absent from public `/poc` before publish; second draft remained absent from public `/poc` after first publish while present in authenticated list; admin `/_emdash/admin/` served `200 text/html` after setup. Not a full security audit.                                                                                                                                      |
 
 Commands in CI: `npm ci`, `npm run build:only`, `npx astro build --config astro.poc.config.mjs`, `npm run dev -- --config astro.poc.config.mjs` + `node scripts/emdash-poc-runtime-smoke.mjs`.
 
@@ -191,6 +191,7 @@ Full interactive admin UI walkthrough was not performed; smoke proves endpoint a
 Runtime-proven (seeded by EmDash default): collections `posts` and `pages` visible through `/ _emdash/api/schema/collections`.
 
 PoC routes validated:
+
 - `/poc` lists published posts via `getEmDashCollection('posts')`.
 - `/poc/page/[slug]` reads a page via `getEmDashEntry('pages', slug)`.
 
@@ -211,6 +212,7 @@ Not implemented/validated.
 ## 15. Draft/published content security findings
 
 Validated (smoke scope, Linux CI run 50579582348):
+
 - Anonymous `GET /_emdash/api/content/posts?limit=100` before publish: `401` (no anonymous content-list read).
 - Draft post (`stage-1-runtime-smoke`, status draft) absent from public `/poc` before publish.
 - Same post published via `POST /_emdash/api/content/posts/{id}/publish` (`200`, status `published`).
@@ -224,30 +226,30 @@ Not validated: admin preview-token draft visibility rules beyond route smoke, ro
 
 Local validation (macOS 12.6.0, Node `v24.14.1`, npm `11.21.3`):
 
-| Command | Result |
-| --- | --- |
-| `npm run build:only` | **pass** (445 pages). |
-| `npx astro build --config astro.poc.config.mjs` | **pass** (PoC server build). |
-| `npm exec astro build -- --config astro.poc.config.mjs` | **fail** (npm swallows `--config`; not a PoC incompatibility). |
-| `npm run dev -- --config astro.poc.config.mjs` | **fail (local env blocker)**: workerd/miniflare requires macOS 13.5+. |
-| `npx tsc --noEmit -p tsconfig.json` | **pass** after smoke-script typing fix. |
-| `git diff --check` | pass. |
+| Command                                                 | Result                                                                |
+| ------------------------------------------------------- | --------------------------------------------------------------------- |
+| `npm run build:only`                                    | **pass** (445 pages).                                                 |
+| `npx astro build --config astro.poc.config.mjs`         | **pass** (PoC server build).                                          |
+| `npm exec astro build -- --config astro.poc.config.mjs` | **fail** (npm swallows `--config`; not a PoC incompatibility).        |
+| `npm run dev -- --config astro.poc.config.mjs`          | **fail (local env blocker)**: workerd/miniflare requires macOS 13.5+. |
+| `npx tsc --noEmit -p tsconfig.json`                     | **pass** after smoke-script typing fix.                               |
+| `git diff --check`                                      | pass.                                                                 |
 
 Linux CI runtime run [50579582348](https://github.com/leonism/astro-batavia/actions/runs/50579582348) (Ubuntu, Node `v24.24.0`, npm `11.21.3`, SHA `60054fa`):
 
-| Command / gate | Result |
-| --- | --- |
-| `npm ci` | pass (clean install). |
-| `npm run build:only` | pass (445 pages, 49.66s). |
-| `npx astro build --config astro.poc.config.mjs` | pass. |
-| `npm run dev -- --config astro.poc.config.mjs` + smoke script | pass. |
-| Worker health `/_emdash/api/health` | pass (`200`, product `emdash`, version `1.8.0`). |
-| D1 setup/init + migrations | pass (`needsSetup:true` fresh, dev bypass bootstrap succeeded). |
-| D1 CRUD/content lifecycle | pass (create draft 201, publish 200, authenticated list sees drafts). |
-| R2 media round-trip | pass (upload 201, download 200, SHA-256 match, list count 1). |
-| DO `EMDASH_ROOMS` | pass (websocket opened, closed `4403 No valid token` = instantiated). |
-| Admin endpoint | pass (302 before setup, 200 HTML after setup). |
-| Draft/public security smoke | pass (anonymous API 401, draft hidden public before/after publish, published visible). |
+| Command / gate                                                | Result                                                                                 |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `npm ci`                                                      | pass (clean install).                                                                  |
+| `npm run build:only`                                          | pass (445 pages, 49.66s).                                                              |
+| `npx astro build --config astro.poc.config.mjs`               | pass.                                                                                  |
+| `npm run dev -- --config astro.poc.config.mjs` + smoke script | pass.                                                                                  |
+| Worker health `/_emdash/api/health`                           | pass (`200`, product `emdash`, version `1.8.0`).                                       |
+| D1 setup/init + migrations                                    | pass (`needsSetup:true` fresh, dev bypass bootstrap succeeded).                        |
+| D1 CRUD/content lifecycle                                     | pass (create draft 201, publish 200, authenticated list sees drafts).                  |
+| R2 media round-trip                                           | pass (upload 201, download 200, SHA-256 match, list count 1).                          |
+| DO `EMDASH_ROOMS`                                             | pass (websocket opened, closed `4403 No valid token` = instantiated).                  |
+| Admin endpoint                                                | pass (302 before setup, 200 HTML after setup).                                         |
+| Draft/public security smoke                                   | pass (anonymous API 401, draft hidden public before/after publish, published visible). |
 
 ## 17. Known limitations
 
@@ -259,6 +261,7 @@ Linux CI runtime run [50579582348](https://github.com/leonism/astro-batavia/acti
 - No locale/translation runtime proof.
 - No content migration.
 - Security smoke is not a full audit (no role-matrix beyond admin PAT, no preview-token abuse tests, no edge/WAF/header audit).
+- Middleware `Accept: text/markdown` negotiation works in Node (jsdom available) and is explicitly `501 text/plain` in Worker runtimes where jsdom cannot load; this is isolated to that negotiation path and does not affect normal HTML responses.
 - PoC pages are isolated (`/poc*`), not wired into production routes.
 
 ## 18. Technical risks
@@ -272,19 +275,20 @@ Linux CI runtime run [50579582348](https://github.com/leonism/astro-batavia/acti
 ## 19. Recommended next step (still staged)
 
 Runtime smoke gate is now green on Linux CI local emulation. Before Stage 2 migration work:
+
 1. Decide/record go/no-go for Stage 2 scope (isolated staging Worker + real remote D1/R2, still no production cutover/content migration).
 2. Validate against real Cloudflare staging resources (remote D1/R2/DO) with least-privilege credentials.
 3. Implement/validate missing Stage 1 product requirements still unproven: Portable Text, 5 blocks, locales en/es/ja, full admin workflow.
 
 ## 20. Explicit go/no-go recommendation
 
-**Conditional Go for Stage 2 *planning/isolation setup only*** (isolated staging, no production cutover, no content migration). **No-Go for production migration / Stage 2 feature-complete claim** until real staging resources and missing product requirements (Portable Text, blocks, locales, full admin workflow) are validated.
+**Conditional Go for Stage 2 _planning/isolation setup only_** (isolated staging, no production cutover, no content migration). **No-Go for production migration / Stage 2 feature-complete claim** until real staging resources and missing product requirements (Portable Text, blocks, locales, full admin workflow) are validated.
 
 ## 21. Cloudflare Pages failure (historical) - root cause and correction
 
 - Observed: GitHub check-run `Cloudflare Pages` for the initial PR head `24e9e07` concluded `failure` (details URL points to the Cloudflare dashboard; the log is not publicly retrievable via API).
 - Root cause (from the PR diff): the PR added EmDash deps to `package.json` and added `pnpm-lock.yaml`, but did **not** update the tracked `package-lock.json`. The repo tracks `package-lock.json`; npm-based CI/Pages install can fail on a `package.json`/lock mismatch.
-- Corrections: synced the tracked `package-lock.json` using Node 24 (`npm install --package-lock-only --ignore-scripts`); removed `pnpm-lock.yaml` (repo uses the npm lockfile) to avoid package-manager detection conflict; renamed `cloudflare.config.ts` to `cloudflare.poc.config.ts` to avoid Cloudflare Pages/Workers config auto-detection in the static deployment. No production build config, deployment architecture, or existing build checks weakened.
+- Corrections: refreshed the tracked `package-lock.json` from `package.json` using Node 24 (`npm install --package-lock-only --ignore-scripts`; lockfile sync only, not a clean install). Clean install was proven separately by Linux CI `npm ci` (run 50579582348). Removed `pnpm-lock.yaml` (repo uses the npm lockfile) to avoid package-manager detection conflict; renamed `cloudflare.config.ts` to `cloudflare.poc.config.ts` to avoid Cloudflare Pages/Workers config auto-detection in the static deployment. No production build config, deployment architecture, or existing build checks weakened.
 - Result: Cloudflare Pages and Vercel checks passed on the corrected PR head (`e0fe177`).
 
 ## Unresolved decisions
