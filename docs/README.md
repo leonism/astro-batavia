@@ -32,6 +32,11 @@ Stage 3D-1 Portable Text code-block compatibility (offline, no remote writes/upl
 
 - [`EMDASH_STAGE_3D1_PORTABLE_TEXT.md`](./EMDASH_STAGE_3D1_PORTABLE_TEXT.md) — verified EmDash 1.8.0 code-block PT schema evidence, conversion rules, tests, before/after counts.
 
+Stage 3D-2 byline / author identity resolution (offline, no remote writes/uploads):
+
+- [`EMDASH_STAGE_3D2_BYLINE_RESOLUTION.md`](./EMDASH_STAGE_3D2_BYLINE_RESOLUTION.md) — source identity model, EmDash 1.8.0 byline schema evidence, matching hierarchy, locale/collision/conflict handling, mapping rules, tests, before/after diagnostics.
+- Dry-run also emits `byline-mapping.json`, `byline-resolution-report.json`, and `byline-resolution-report.md` in the import-plan output dir.
+
 ## Directory Structure
 
 - **`src/services/`**: Core business logic/data access (e.g., `BlogService.ts`, `SEOService.ts`, `SchemaService.ts`).

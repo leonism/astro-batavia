@@ -12,6 +12,7 @@ import type { NormalizedAuthor, NormalizedPost } from '../types.js';
 import { stableStringify } from '../utils.js';
 import { buildImportPlan } from './adapter.js';
 import { buildMappingReport, renderMappingReportMd } from './mapping-report.js';
+import { renderBylineResolutionReportMd } from './byline.js';
 
 export interface ImportRunOptions {
   rootDir: string;
@@ -72,7 +73,7 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     authors,
   });
 
-  const { plan, report } = buildImportPlan({
+  const { plan, report, byline } = buildImportPlan({
     manifest: manifest2,
     posts,
     authors,
@@ -111,12 +112,28 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     renderMappingReportMd(mappingReport) + '\n',
     'utf8',
   );
+  await fs.writeFile(
+    path.join(opts.outDir, 'byline-mapping.json'),
+    stableStringify(byline.manifest) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'byline-resolution-report.json'),
+    stableStringify(byline.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'byline-resolution-report.md'),
+    renderBylineResolutionReportMd(byline.report) + '\n',
+    'utf8',
+  );
 
   return {
     plan,
     report,
     stage3a,
     mappingReport,
+    byline,
     exitCode: report.diagnostics.some((d) => d.severity === 'error') ? 1 : 0,
   };
 }
