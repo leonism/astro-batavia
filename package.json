@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "emdash:migrate:dry-run": "tsx scripts/emdash-migrate-dry-run.ts"
+    "emdash:migrate:dry-run": "tsx scripts/emdash-migrate-dry-run.ts",
+    "emdash:import-plan:dry-run": "tsx scripts/emdash-import-plan-dry-run.ts"
   },
   "keywords": [],
   "author": "Gemika Haziq Nugroho",

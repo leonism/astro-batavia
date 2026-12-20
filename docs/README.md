@@ -17,6 +17,11 @@ Stage 0 audit/planning docs (no application changes):
 Stage 3A content migration engine (local dry-run, no remote writes):
 
 - [`EMDASH_STAGE_3A_CONTENT_MIGRATION_ENGINE.md`](./EMDASH_STAGE_3A_CONTENT_MIGRATION_ENGINE.md) — deterministic migration/manifest/report pipeline.
+
+Stage 3B offline import adapter (dry-run, no remote writes/uploads):
+
+- [`EMDASH_STAGE_3B_IMPORT_ADAPTER.md`](./EMDASH_STAGE_3B_IMPORT_ADAPTER.md) — EmDash contract evidence, payload mapping, import-plan/report, idempotency boundaries.
+
 ## Directory Structure
 
 - **`src/services/`**: Core business logic/data access (e.g., `BlogService.ts`, `SEOService.ts`, `SchemaService.ts`).

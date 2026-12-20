@@ -1,0 +1,136 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { discoverSources } from '../discover.js';
+import { normalizeDocument } from '../normalize.js';
+import {
+  buildManifest,
+  buildReport,
+  buildTranslationCandidates,
+  collectMedia,
+} from '../analyze.js';
+import type { NormalizedAuthor, NormalizedPost } from '../types.js';
+import { stableStringify } from '../utils.js';
+import { assertPayloadInvariants, buildImportPlan } from './adapter.js';
+
+export interface ImportRunOptions {
+  rootDir: string;
+  outDir: string;
+  blogDir?: string;
+  authorsDir?: string;
+}
+
+export async function runImportPlanDryRun(opts: ImportRunOptions) {
+  const { documents, diagnostics: discoveryDiagnostics } = await discoverSources({
+    rootDir: opts.rootDir,
+    blogDir: opts.blogDir,
+    authorsDir: opts.authorsDir,
+  });
+
+  const normalized = documents.map((source) => {
+    const r = normalizeDocument(source);
+    const extra = discoveryDiagnostics.filter((d) => d.sourcePath === source.relativePath);
+    const diagnostics = [...extra, ...r.diagnostics];
+    const blocked = r.blocked || diagnostics.some((d) => d.severity === 'error');
+    return { source, normalized: r.document, diagnostics, blocked };
+  });
+
+  const manifest = buildManifest(normalized);
+  const posts = normalized
+    .map((n) => n.normalized)
+    .filter((n): n is NormalizedPost => n?.contentType === 'post');
+  const authors = normalized
+    .map((n) => n.normalized)
+    .filter((n): n is NormalizedAuthor => n?.contentType === 'author');
+  const media = collectMedia(normalized, opts.rootDir);
+  const translationCandidates = buildTranslationCandidates(posts);
+  // collision diagnostics mirrored like Stage 3A
+  for (const cand of translationCandidates) {
+    for (const c of cand.collisions) {
+      const entry = normalized.find((n) => n.normalized?.sourcePath === c.dropped.sourcePath);
+      if (entry) {
+        entry.diagnostics.push({
+          sourcePath: c.dropped.sourcePath,
+          locale: c.locale,
+          slug: c.dropped.slug,
+          construct: 'translation-collision',
+          severity: 'error',
+          reason: `Translation candidate collision for key "${cand.key}" locale ${c.locale}; kept ${c.kept.sourcePath} (${c.kept.sourceId}), conflicted ${c.dropped.sourcePath} (${c.dropped.sourceId})`,
+          remediation: 'Review candidate grouping manually; do not auto-link translations.',
+        });
+        entry.blocked = true;
+      }
+    }
+  }
+  const manifest2 = buildManifest(normalized);
+  const stage3a = buildReport({
+    sources: documents,
+    normalized,
+    manifest: manifest2,
+    media,
+    translationCandidates,
+    authors,
+  });
+
+  const { plan, report } = buildImportPlan({
+    manifest: manifest2,
+    posts,
+    authors,
+    reportTranslationCandidatesCount: translationCandidates.length,
+  });
+  const invariantDiagnostics = assertPayloadInvariants(plan);
+  report.diagnostics.push(...invariantDiagnostics);
+
+  await fs.mkdir(opts.outDir, { recursive: true });
+  await fs.writeFile(
+    path.join(opts.outDir, 'import-plan.json'),
+    stableStringify(plan) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'import-report.json'),
+    stableStringify(report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'import-report.md'),
+    renderImportReport(report, plan) + '\n',
+    'utf8',
+  );
+
+  return {
+    plan,
+    report,
+    stage3a,
+    exitCode: report.diagnostics.some((d) => d.severity === 'error') ? 1 : 0,
+  };
+}
+
+function renderImportReport(report: any, plan: any): string {
+  const t = report.totals;
+  return [
+    '# EmDash Import Plan Dry-Run Report',
+    '',
+    '## Totals',
+    '',
+    `- Discovered: ${t.discovered}`,
+    `- Eligible: ${t.eligible}`,
+    `- Excluded: ${t.excluded}`,
+    `- Unsupported: ${t.unsupported}`,
+    `- Posts eligible: ${t.postsEligible}`,
+    `- Authors eligible: ${t.authorsEligible}`,
+    `- Blocked by Stage 3A: ${t.blockedBySource}`,
+    `- Unresolved field warnings: ${t.unresolvedFields}`,
+    `- Translation candidates (unverified, not linked): ${t.translationCandidatesUnverified}`,
+    '',
+    '## Safety',
+    '',
+    '- Offline only. No network calls. No remote EmDash writes. No R2 uploads.',
+    '- Blocked/invalid Stage 3A records excluded from import readiness.',
+    '- No translation relationships auto-created.',
+    '',
+    '## Evidence',
+    '',
+    ...plan.target.evidence.map((e: string) => `- ${e}`),
+    '',
+  ].join('\n');
+}
