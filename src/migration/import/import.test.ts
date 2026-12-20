@@ -11,6 +11,7 @@ import {
 } from '../analyze.js';
 import type { NormalizedAuthor, NormalizedPost } from '../types.js';
 import { buildImportPlan, assertPayloadInvariants } from './adapter.js';
+import { buildMappingReport } from './mapping-report.js';
 import { runImportPlanDryRun } from './run.js';
 
 const root = process.cwd();
@@ -495,4 +496,49 @@ describe('import adapter (Stage 3B)', () => {
     expect(rec.eligibility).toBe('excluded');
     expect(rec.reason).toBe('invalid-byline-slug');
   });
+
+  it('builds Stage 3C mapping report classifying all diagnostics', async () => {
+    const s = await loadStage3A();
+    const { plan, report } = buildImportPlan({
+      manifest: s.manifest,
+      posts: s.posts,
+      authors: s.authors,
+      reportTranslationCandidatesCount: s.translationCandidates.length,
+    });
+    const mapping = buildMappingReport({
+      importReport: report,
+      importPlan: plan,
+      stage3aReport: s.report,
+    });
+    expect(mapping.stage).toBe('3c-schema-mapping');
+    const classCount = mapping.diagnosticClasses.reduce((n, c) => n + c.count, 0);
+    expect(classCount).toBe(report.diagnostics.length);
+    expect(mapping.totals.unresolvedFields).toBe(report.totals.unresolvedFields);
+    expect(mapping.totals.importReady).toBe(0);
+    expect(mapping.localization.verifiedLinks).toBe(0);
+    expect(mapping.localization.unlinked).toBe(22);
+    expect(mapping.media.totalReferences).toBe(89);
+    // key categories present
+    const cats = new Set(mapping.diagnosticClasses.map((c) => c.category));
+    for (const c of [
+      'author',
+      'media',
+      'taxonomy',
+      'routes-slugs',
+      'dates',
+      'unknown-or-unsupported-frontmatter',
+    ])
+      expect(cats.has(c)).toBe(true);
+  });
+
+  it('dry-run emits mapping-report files', async () => {
+    const out = path.join(root, '.emdash/import-plan-dry-run-test3');
+    await fs.rm(out, { recursive: true, force: true });
+    const a = await runImportPlanDryRun({ rootDir: root, outDir: out });
+    expect(a.mappingReport).toBeTruthy();
+    const j = JSON.parse(await fs.readFile(path.join(out, 'mapping-report.json'), 'utf8'));
+    const m = await fs.readFile(path.join(out, 'mapping-report.md'), 'utf8');
+    expect(j.stage).toBe('3c-schema-mapping');
+    expect(m).toContain('Diagnostic classes');
+  }, 120000);
 });

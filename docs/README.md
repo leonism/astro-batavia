@@ -21,6 +21,12 @@ Stage 3A content migration engine (local dry-run, no remote writes):
 Stage 3B offline import adapter (dry-run, no remote writes/uploads):
 
 - [`EMDASH_STAGE_3B_IMPORT_ADAPTER.md`](./EMDASH_STAGE_3B_IMPORT_ADAPTER.md) — EmDash contract evidence, payload mapping, import-plan/report, idempotency boundaries.
+- Dry-run: `npm run emdash:import-plan:dry-run -- --root . --out .emdash/import-plan-dry-run` (outputs `import-plan.json`, `import-report.json`, `import-report.md`)
+
+Stage 3C schema/mapping resolution (offline, no remote writes/uploads):
+
+- [`EMDASH_STAGE_3C_SCHEMA_MAPPING.md`](./EMDASH_STAGE_3C_SCHEMA_MAPPING.md) — verified schema evidence, mapping table, diagnostic classification, media/author/taxonomy/locale rules.
+- Dry-run also emits `mapping-report.json` and `mapping-report.md` in the import-plan output dir.
 
 ## Directory Structure
 
