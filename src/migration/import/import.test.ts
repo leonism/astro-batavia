@@ -69,18 +69,19 @@ describe('import adapter (Stage 3B)', () => {
       });
       expect(a.plan).toEqual(b.plan);
       expect(a.report.totals.discovered).toBe(89);
-      expect(a.report.totals.blockedBySource).toBe(6);
-      expect(a.report.totals.eligible).toBe(83);
-      expect(a.report.totals.excluded).toBe(6);
-      expect(a.report.totals.postsEligible).toBe(60);
+      // Stage 3D-1: 6 former code-block docs now verified/eligible.
+      expect(a.report.totals.blockedBySource).toBe(0);
+      expect(a.report.totals.eligible).toBe(89);
+      expect(a.report.totals.excluded).toBe(0);
+      expect(a.report.totals.postsEligible).toBe(66);
       expect(a.report.totals.authorsEligible).toBe(23);
-      expect(a.report.totals.eligibleWithUnresolved).toBe(83);
+      expect(a.report.totals.eligibleWithUnresolved).toBe(89);
       expect(a.report.totals.eligibleReady).toBe(0);
       expect(a.report.totals.unsupported).toBe(0);
     },
   );
 
-  it('excludes blocked docs and code-block docs from eligibility', async () => {
+  it('excludes blocked docs from eligibility (none after Stage 3D-1 code-block verification)', async () => {
     const s = await loadStage3A();
     const { plan } = buildImportPlan({
       manifest: s.manifest,
@@ -88,19 +89,17 @@ describe('import adapter (Stage 3B)', () => {
       authors: s.authors,
       reportTranslationCandidatesCount: s.translationCandidates.length,
     });
-    const blocked = plan.records.filter((r) => r.eligibility === 'excluded');
-    expect(blocked).toHaveLength(6);
-    for (const r of blocked) {
-      expect(r.reason).toBe('blocked-or-invalid-in-stage-3a');
-      expect(r.payload).toBeUndefined(); // excluded by manifest blocked state in our adapter
-    }
+    const excluded = plan.records.filter((r) => r.eligibility === 'excluded');
+    expect(excluded).toHaveLength(0);
     // no eligible record contains intermediate nodes in source
     const eligiblePosts = plan.records.filter(
       (r) => r.eligibility === 'eligible' && r.contentType === 'post',
     );
     expect(
       eligiblePosts.every((r) =>
-        ((r.payload as any).data.content as any[]).every((n: any) => n._type === 'block'),
+        ((r.payload as any).data.content as any[]).every(
+          (n: any) => n && typeof n._type === 'string' && !String(n._type).startsWith('intermediate.'),
+        ),
       ),
     ).toBe(true);
   });
@@ -290,7 +289,8 @@ describe('import adapter (Stage 3B)', () => {
     const p2 = await fs.readFile(path.join(out2, 'import-plan.json'), 'utf8');
     expect(p1).toBe(p2);
     expect(a.report.totals.discovered).toBe(89);
-    expect(a.report.totals.eligible).toBe(83);
+    expect(a.report.totals.eligible).toBe(89);
+    expect(a.report.totals.excluded).toBe(0);
   }, 120000);
 
   it('maps slug leaf for all three locales and never copies route prefix', async () => {

@@ -28,6 +28,10 @@ Stage 3C schema/mapping resolution (offline, no remote writes/uploads):
 - [`EMDASH_STAGE_3C_SCHEMA_MAPPING.md`](./EMDASH_STAGE_3C_SCHEMA_MAPPING.md) — verified schema evidence, mapping table, diagnostic classification, media/author/taxonomy/locale rules.
 - Dry-run also emits `mapping-report.json` and `mapping-report.md` in the import-plan output dir.
 
+Stage 3D-1 Portable Text code-block compatibility (offline, no remote writes/uploads):
+
+- [`EMDASH_STAGE_3D1_PORTABLE_TEXT.md`](./EMDASH_STAGE_3D1_PORTABLE_TEXT.md) — verified EmDash 1.8.0 code-block PT schema evidence, conversion rules, tests, before/after counts.
+
 ## Directory Structure
 
 - **`src/services/`**: Core business logic/data access (e.g., `BlogService.ts`, `SEOService.ts`, `SchemaService.ts`).
