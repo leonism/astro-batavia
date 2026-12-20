@@ -405,6 +405,7 @@ export function buildMappingReport(input: {
   importReport: ImportReport;
   importPlan: ImportPlan;
   stage3aReport: any;
+  mediaInventory?: any;
 }): MappingReport {
   const diagnostics = input.importReport.diagnostics;
   const byConstruct = new Map<string, Diagnostic[]>();
@@ -437,19 +438,34 @@ export function buildMappingReport(input: {
   const byCategory: Record<string, number> = {};
   for (const c of classes) byCategory[c.category] = (byCategory[c.category] || 0) + c.count;
 
-  const media = (input.stage3aReport?.media || []) as Array<any>;
-  const external = media.filter((m) => m.kind === 'external' || isExternalValue(m.value)).length;
-  const missingLocal = media.filter(
-    (m) =>
-      (m.kind === 'local' || (!isExternalValue(m.value) && m.kind !== 'external')) &&
-      m.localAvailable === false,
-  ).length;
-  const localAvailableCount = media.filter(
-    (m) =>
-      (m.kind === 'local' || (!isExternalValue(m.value) && m.kind !== 'external')) &&
-      m.localAvailable === true,
-  ).length;
-  const needsManualReview = media.filter((m) => m.requiresManualReview === true).length;
+  const inventoryEntries = (input.mediaInventory?.entries || []) as Array<any>;
+  const media = (inventoryEntries.length > 0 ? inventoryEntries : input.stage3aReport?.media || []) as Array<any>;
+  const classified = media.some((m) => typeof m.classification === 'string');
+  const external = classified
+    ? media.filter((m) => m.classification === 'external-http-url').length
+    : media.filter((m) => m.kind === 'external' || isExternalValue(m.value)).length;
+  const missingLocal = classified
+    ? media.filter(
+        (m) =>
+          (m.classification === 'relative-asset-path' ||
+            m.classification === 'absolute-local-path') &&
+          m.localExists === false,
+      ).length
+    : media.filter(
+        (m) =>
+          (m.kind === 'local' || (!isExternalValue(m.value) && m.kind !== 'external')) &&
+          m.localAvailable === false,
+      ).length;
+  const localAvailableCount = classified
+    ? media.filter((m) => m.classification === 'local-repo-asset').length
+    : media.filter(
+        (m) =>
+          (m.kind === 'local' || (!isExternalValue(m.value) && m.kind !== 'external')) &&
+          m.localAvailable === true,
+      ).length;
+  const needsManualReview = classified
+    ? media.filter((m) => m.uploadReady !== true).length
+    : media.filter((m) => m.requiresManualReview === true).length;
 
   return {
     version: 1,
@@ -478,9 +494,12 @@ export function buildMappingReport(input: {
       requiresUploadManifest: media.length,
       notes: [
         'No R2 uploads performed. No remote media hashing/asset creation.',
-        'Categories are mutually exclusive by source value: localAvailable + missingLocal + external = totalReferences.',
+        classified
+          ? 'Classifications are exclusive per reference; localAvailable + missingLocal + external may be less than totalReferences when invalid/unsupported/data-URI/ambiguous references exist.'
+          : 'Categories are mutually exclusive by source value: localAvailable + missingLocal + external = totalReferences.',
         'External URLs are not counted as missing local files.',
         'Local paths and external URLs preserved as source references.',
+        'Stage 3D-3 inventory artifacts carry classification, SHA-256, duplicate groups, and proposed R2 keys; R2 keys are not EmDash media IDs.',
         'Future write-mode stage must upload assets, capture returned media IDs/storage keys, then map featured_image/avatar/seo.image appropriately.',
       ],
       sample: media.slice(0, 10),

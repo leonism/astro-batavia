@@ -3,6 +3,7 @@ import path from 'node:path';
 import { discoverSources } from './discover.js';
 import { normalizeDocument } from './normalize.js';
 import { buildManifest, buildReport, buildTranslationCandidates, collectMedia } from './analyze.js';
+import { buildMediaInventory, renderMediaInventoryReportMd } from './media.js';
 import type {
   MigrationManifest,
   MigrationReport,
@@ -21,6 +22,7 @@ export interface RunOptions {
 export interface RunResult {
   manifest: MigrationManifest;
   report: MigrationReport;
+  mediaInventory: ReturnType<typeof buildMediaInventory>;
   exitCode: number;
 }
 
@@ -47,6 +49,7 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     .map((n) => n.normalized)
     .filter((n): n is NormalizedAuthor => n?.contentType === 'author');
   const media = collectMedia(normalized, opts.rootDir);
+  const mediaInventory = buildMediaInventory(media, opts.rootDir);
   const translationCandidates = buildTranslationCandidates(posts);
   // explicit collision diagnostics: never silent overwrite
   for (const cand of translationCandidates) {
@@ -108,9 +111,34 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     renderMarkdownReport(report) + '\n',
     'utf8',
   );
+  await fs.writeFile(
+    path.join(opts.outDir, 'media-inventory.json'),
+    stableStringify(mediaInventory.inventory) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'media-inventory-report.json'),
+    stableStringify(mediaInventory.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'media-inventory-report.md'),
+    renderMediaInventoryReportMd(mediaInventory.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'media-upload-manifest.json'),
+    stableStringify(mediaInventory.uploadManifest) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'media-duplicate-groups.json'),
+    stableStringify(mediaInventory.duplicateGroups) + '\n',
+    'utf8',
+  );
 
   const exitCode = report.totals.invalid > 0 || report.totals.blocked > 0 ? 1 : 0;
-  return { manifest, report, exitCode };
+  return { manifest, report, mediaInventory, exitCode };
 }
 
 function renderMarkdownReport(report: MigrationReport): string {

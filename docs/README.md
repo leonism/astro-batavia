@@ -37,6 +37,11 @@ Stage 3D-2 byline / author identity resolution (offline, no remote writes/upload
 - [`EMDASH_STAGE_3D2_BYLINE_RESOLUTION.md`](./EMDASH_STAGE_3D2_BYLINE_RESOLUTION.md) — source identity model, EmDash 1.8.0 byline schema evidence, matching hierarchy, locale/collision/conflict handling, mapping rules, tests, before/after diagnostics.
 - Dry-run also emits `byline-mapping.json`, `byline-resolution-report.json`, and `byline-resolution-report.md` in the import-plan output dir.
 
+Stage 3D-3 media inventory / duplicate analysis / R2 upload manifest (offline, no fetches/uploads):
+
+- [`EMDASH_STAGE_3D3_MEDIA_INVENTORY.md`](./EMDASH_STAGE_3D3_MEDIA_INVENTORY.md) — source media model, classification, local/symlink/traversal safety, external URL rules, duplicate evidence, SHA-256, deterministic R2 keys, EmDash media compatibility, before/after diagnostics.
+- Dry-runs also emit `media-inventory.json`, `media-inventory-report.json`, `media-inventory-report.md`, `media-upload-manifest.json`, and `media-duplicate-groups.json` in the output dir.
+
 ## Directory Structure
 
 - **`src/services/`**: Core business logic/data access (e.g., `BlogService.ts`, `SEOService.ts`, `SchemaService.ts`).

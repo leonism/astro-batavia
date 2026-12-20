@@ -60,23 +60,32 @@ export function collectMedia(
     if (normalized.contentType === 'post') {
       if (normalized.heroImage)
         out.push(
-          mediaRef(
+          postMediaRef(
             source,
-            normalized.locale,
-            normalized.slug,
+            normalized,
             'heroImage',
             normalized.heroImage,
             normalized.heroImageAlt,
             rootDir,
           ),
         );
+      if (normalized.authorImage)
+        out.push(
+          postMediaRef(
+            source,
+            normalized,
+            'authorImage',
+            normalized.authorImage,
+            undefined,
+            rootDir,
+          ),
+        );
       for (const [i, node] of normalized.intermediateNodes.entries()) {
         if (node._type === 'intermediate.imageReference')
           out.push(
-            mediaRef(
+            postMediaRef(
               source,
-              normalized.locale,
-              normalized.slug,
+              normalized,
               `intermediateNodes[${i}]`,
               node.sourcePathOrUrl,
               node.alt,
@@ -102,6 +111,25 @@ export function collectMedia(
   return out.sort((a, b) =>
     (a.sourcePath + a.field + a.value).localeCompare(b.sourcePath + b.field + b.value),
   );
+}
+
+function postMediaRef(
+  source: SourceDocument,
+  post: NormalizedPost,
+  field: string,
+  value: string,
+  altText: string | undefined,
+  rootDir: string,
+): MediaReference {
+  return {
+    ...mediaRef(source, post.locale, post.slug, field, value, altText, rootDir),
+    caption: undefined,
+    creditText: post.creditText,
+    copyrightNotice: post.copyrightNotice,
+    creator: post.creator,
+    license: post.license,
+    acquireLicensePage: post.acquireLicensePage,
+  };
 }
 
 function mediaRef(
