@@ -162,7 +162,7 @@ describe('import adapter (Stage 3B)', () => {
     expect(p.bio).toContain('devops engineer');
   });
 
-  it('preserves unresolved media/author refs and unknowns explicitly', async () => {
+  it('preserves unresolved media/unknown fields and resolves author ref via byline mapping', async () => {
     const s = await loadStage3A();
     const { plan } = buildImportPlan({
       manifest: s.manifest,
@@ -174,9 +174,11 @@ describe('import adapter (Stage 3B)', () => {
       (r) => r.sourcePath === 'src/content/blog/en/5g-technology-impact.mdx',
     )!;
     const constructs = rec.unresolved.map((d) => d.construct);
-    expect(constructs).toContain('authorRef');
+    expect(constructs).not.toContain('authorRef');
     expect(constructs).toContain('heroImage');
     expect(rec.preserved.authorRef).toBeTruthy();
+    expect((rec.preserved.bylineResolution as any).importResolvable).toBe(true);
+    expect((rec.preserved.bylineResolution as any).destinationBylineSlug).toBeTruthy();
     expect(rec.preserved.heroImage).toBeTruthy();
   });
 
@@ -546,6 +548,21 @@ describe('import adapter (Stage 3B)', () => {
     const m = await fs.readFile(path.join(out, 'mapping-report.md'), 'utf8');
     expect(j.stage).toBe('3c-schema-mapping');
     expect(m).toContain('Diagnostic classes');
+    // Stage 3D-2 byline artifacts
+    const mapping = JSON.parse(await fs.readFile(path.join(out, 'byline-mapping.json'), 'utf8'));
+    const report = JSON.parse(await fs.readFile(path.join(out, 'byline-resolution-report.json'), 'utf8'));
+    const md = await fs.readFile(path.join(out, 'byline-resolution-report.md'), 'utf8');
+    expect(mapping.stage).toBe('3d2-byline-resolution');
+    expect(report.stage).toBe('3d2-byline-resolution');
+    expect(md).toContain('Byline Resolution Report');
+    expect(mapping.entries).toHaveLength(23);
+    expect(mapping.postReferences).toHaveLength(66);
+    expect(report.importPlanImpact.authorRefDiagnosticsBefore).toBe(66);
+    expect(report.importPlanImpact.authorRefDiagnosticsAfter).toBe(3);
+    // no machine paths or timestamps in deterministic artifacts
+    const raw = JSON.stringify(mapping) + JSON.stringify(report);
+    expect(raw).not.toContain(root);
+    expect(raw).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:/);
   }, 120000);
 
   it('classifies media refs as local/external/missing without overlap', async () => {

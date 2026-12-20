@@ -8,6 +8,11 @@ import type {
   PlannedRecord,
 } from './types.js';
 import { stableStringify } from '../utils.js';
+import {
+  buildBylineResolution,
+  type ImportPlanDiagnosticImpact,
+  type PostBylineReference,
+} from './byline.js';
 
 const ADAPTER = 'emdash-stage-3b/v1' as const;
 const TARGET = {
@@ -25,11 +30,17 @@ export function buildImportPlan(input: {
   posts: NormalizedPost[];
   authors: NormalizedAuthor[];
   reportTranslationCandidatesCount: number;
-}): { plan: ImportPlan; report: ImportReport } {
+}): {
+  plan: ImportPlan;
+  report: ImportReport;
+  byline: ReturnType<typeof buildBylineResolution>;
+} {
   const diagnostics: Diagnostic[] = [];
   const records: PlannedRecord[] = [];
   const postsById = new Map(input.posts.map((p) => [p.sourceId, p]));
   const authorsById = new Map(input.authors.map((a) => [a.sourceId, a]));
+  const byline = buildBylineResolution({ posts: input.posts, authors: input.authors });
+  const bylineRefByPostId = new Map(byline.report.postReferences.map((r) => [r.sourceId, r]));
 
   for (const entry of input.manifest.entries) {
     const base = {
@@ -74,7 +85,15 @@ export function buildImportPlan(input: {
         );
         continue;
       }
-      records.push(adaptPost(post, entry.sourceHash, idempotency, diagnostics));
+      records.push(
+        adaptPost(
+          post,
+          entry.sourceHash,
+          idempotency,
+          diagnostics,
+          bylineRefByPostId.get(post.sourceId),
+        ),
+      );
       continue;
     }
 
@@ -203,7 +222,64 @@ export function buildImportPlan(input: {
     }),
   };
 
-  return { plan, report };
+  const bylineImpact = buildBylineImpact(input.posts, records, byline.report.postReferences);
+  byline.report.importPlanImpact = bylineImpact;
+
+  return { plan, report, byline };
+}
+
+const AUTHOR_DIAGNOSTIC_CONSTRUCTS = new Set([
+  'authorRef',
+  'authorImage',
+  'authorURL',
+  'avatar',
+  'bodyMarkdown',
+  'isGuest',
+  'role',
+  'social',
+  'byline-slug',
+]);
+
+function buildBylineImpact(
+  posts: NormalizedPost[],
+  records: PlannedRecord[],
+  references: PostBylineReference[],
+): ImportPlanDiagnosticImpact {
+  const postById = new Map(posts.map((p) => [p.sourceId, p]));
+  const refById = new Map(references.map((r) => [r.sourceId, r]));
+  let removed = 0;
+  for (const record of records) {
+    if (record.contentType !== 'post' || record.eligibility !== 'eligible') continue;
+    const post = postById.get(record.sourceId);
+    const ref = refById.get(record.sourceId);
+    if (post?.authorRef && ref?.importResolvable) removed += 1;
+  }
+  const afterTotal = records.reduce((n, r) => n + r.unresolved.length, 0);
+  const afterAuthor = records.reduce(
+    (n, r) => n + r.unresolved.filter((d) => AUTHOR_DIAGNOSTIC_CONSTRUCTS.has(d.construct)).length,
+    0,
+  );
+  const eligibleBeforeReady = records.filter((r) => {
+    if (r.eligibility !== 'eligible') return false;
+    const ref = refById.get(r.sourceId);
+    const post = postById.get(r.sourceId);
+    const removedHere = post?.authorRef && ref?.importResolvable ? 1 : 0;
+    return r.unresolved.length - removedHere === 0;
+  }).length;
+  const authorRefReferences = references.length;
+  return {
+    authorRefReferences,
+    authorRefDiagnosticsBefore: authorRefReferences,
+    authorRefDiagnosticsAfter: authorRefReferences - removed,
+    authorRefDiagnosticsResolved: removed,
+    authorDiagnosticsBefore: afterAuthor + removed,
+    authorDiagnosticsAfter: afterAuthor,
+    totalUnresolvedDiagnosticsBefore: afterTotal + removed,
+    totalUnresolvedDiagnosticsAfter: afterTotal,
+    eligibleReadyBefore: eligibleBeforeReady,
+    eligibleReadyAfter: records.filter((r) => r.eligibility === 'eligible' && r.unresolved.length === 0).length,
+    importReadyAfter: 0,
+  };
 }
 
 function adaptPost(
@@ -211,6 +287,7 @@ function adaptPost(
   sourceHash: string,
   idempotency: PlannedRecord['idempotency'],
   diagnostics: Diagnostic[],
+  bylineRef?: PostBylineReference,
 ): PlannedRecord {
   const unresolved: Diagnostic[] = [];
   if (post.intermediateNodes.length > 0) {
@@ -228,7 +305,17 @@ function adaptPost(
   }
 
   // Unresolved mappings (preserved, not invented)
-  if (post.authorRef)
+  if (post.authorRef && bylineRef?.importResolvable) {
+    // Byline identity resolved offline to one conflict-free source profile.
+    // EmDash contentCreateBody.bylines still needs remote bylineId at write mode.
+  } else if (post.authorRef) {
+    const detail = bylineRef
+      ? `status=${bylineRef.resolutionStatus}; candidates=${bylineRef.candidateSourceIds.join(', ') || 'none'}${
+          bylineRef.conflicts.length
+            ? `; conflicts=${bylineRef.conflicts.map((c) => `${c.kind}: ${c.detail}`).join(' | ')}`
+            : ''
+        }`
+      : 'no byline resolution record';
     unresolved.push(
       diag(
         post.sourcePath,
@@ -236,10 +323,11 @@ function adaptPost(
         post.slug,
         'authorRef',
         'warning',
-        `Author reference \"${post.authorRef}\" preserved but not mapped to EmDash bylineId (no remote byline lookup/creation).`,
-        'Create/resolve byline in EmDash, then map by sourceId->bylineId.',
+        `Author reference "${post.authorRef}" not resolved to a byline profile (${detail}).`,
+        'Resolve ambiguity/conflict or add verified author mapping; do not guess.',
       ),
     );
+  }
   if (post.heroImage)
     unresolved.push(
       diag(
@@ -413,6 +501,24 @@ function adaptPost(
       destinationSlugLeaf: leafSlug,
       sourcePublicRouteHint: `/${sourceSlugFull}`,
       authorRef: post.authorRef,
+      ...(bylineRef
+        ? {
+            bylineResolution: {
+              status: bylineRef.resolutionStatus,
+              importResolvable: bylineRef.importResolvable,
+              resolvedSourceIdentity: bylineRef.resolvedSourceIdentity,
+              resolvedSourceId: bylineRef.resolvedSourceId,
+              destinationBylineSlug: bylineRef.destinationBylineSlug,
+              candidateSourceIds: bylineRef.candidateSourceIds,
+              conflicts: bylineRef.conflicts.map((c) => ({
+                kind: c.kind,
+                field: c.field,
+                value: c.value,
+                detail: c.detail,
+              })),
+            },
+          }
+        : {}),
       heroImage: post.heroImage,
       heroImageAlt: post.heroImageAlt,
       unknownFrontmatter: post.unknownFrontmatter,
