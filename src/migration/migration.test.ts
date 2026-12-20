@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { discoverSources } from './discover.js';
-import { parseFrontmatter } from './frontmatter.js';
 import { normalizeDocument } from './normalize.js';
 import { convertBodyToPortableText } from './portable-text.js';
 import { buildManifest, buildReport, buildTranslationCandidates, collectMedia } from './analyze.js';
@@ -40,7 +39,7 @@ describe('migration engine', () => {
     );
   });
 
-  it('converts markdown AST to portable text (headings/lists/links/marks/code/blockquote)', async () => {
+  it('converts markdown AST to portable text and preserves fenced code source with explicit unverified-mapping diagnostic', async () => {
     const { documents } = await discoverSources({
       rootDir: fx,
       blogDir: path.join(fx, 'blog'),
@@ -48,8 +47,12 @@ describe('migration engine', () => {
     });
     const doc = documents.find((d) => d.relativePath.endsWith('/en/valid-post.mdx'))!;
     const res = normalizeDocument(doc);
-    expect(res.diagnostics.filter((d: any) => d.severity === 'error')).toEqual([]);
-    expect(res.blocked).toBe(false);
+    expect(
+      res.diagnostics.some(
+        (d: any) => d.construct === 'unverified-pt-code-block' && d.severity === 'error',
+      ),
+    ).toBe(true);
+    expect(res.blocked).toBe(true);
     const body = (res.document as any).body;
     expect(body.some((n: any) => n.style === 'h1')).toBe(true);
     expect(body.some((n: any) => n.listItem === 'bullet')).toBe(true);
@@ -57,7 +60,10 @@ describe('migration engine', () => {
     expect(
       body.some(
         (n: any) =>
-          n._type === 'codeBlock' && n.language === 'js' && n.code.includes('console.log'),
+          n._type === 'codeBlock' &&
+          n.language === 'js' &&
+          n.code.includes('console.log') &&
+          n.source.includes('console.log'),
       ),
     ).toBe(true);
     const para = body.find(
@@ -74,6 +80,29 @@ describe('migration engine', () => {
     expect(body.some((n: any) => n.style === 'blockquote')).toBe(true);
   });
 
+  it('preserves authorImage/authorURL/comment/readingTime and unknown frontmatter', async () => {
+    const raw = `---\ntitle: T\nslug: en/blog/t\nlang: en\ncategories: [Blog]\ndescription: D\nauthor: Alex Thompson\nauthorImage: https://img.example/a.jpg\nauthorURL: https://example.com/a\npubDate: 2024-01-01T00:00:00.000Z\ntags: [a]\ndraft: false\ncomment: false\nreadingTime: 5 min\ncustomThing: keep-me\n---\n\nBody`;
+    const fm = (await import('./frontmatter.js')).parseFrontmatter(raw, 'x.mdx');
+    const res = normalizeDocument({
+      kind: 'blog',
+      sourcePath: '/tmp/x.mdx',
+      relativePath: 'x.mdx',
+      sourceHash: 'h',
+      locale: 'en',
+      slug: 'en/blog/t',
+      extension: '.mdx',
+      raw,
+      frontmatter: fm.data,
+      body: fm.body,
+    } as any);
+    const doc = res.document as any;
+    expect(doc.authorImage).toBe('https://img.example/a.jpg');
+    expect(doc.authorURL).toBe('https://example.com/a');
+    expect(doc.comment).toBe(false);
+    expect(doc.readingTime).toBe('5 min');
+    expect(doc.unknownFrontmatter.customThing).toBe('keep-me');
+  });
+
   it('detects unsupported MDX/JSX/import constructs as blocking diagnostics', async () => {
     const { documents } = await discoverSources({
       rootDir: fx,
@@ -86,6 +115,34 @@ describe('migration engine', () => {
     expect(res.diagnostics.some((d) => d.construct.includes('mdx') && d.severity === 'error')).toBe(
       true,
     );
+  });
+
+  it('detects task lists, footnotes, math, and reference-style definitions as blocking/explicit diagnostics', () => {
+    const task = convertBodyToPortableText('- [x] done\n- [ ] todo', {
+      sourcePath: 't.md',
+      extension: '.md',
+    });
+    expect(
+      task.diagnostics.some((d) => d.construct === 'gfm-task-list' && d.severity === 'error'),
+    ).toBe(true);
+    const foot = convertBodyToPortableText('Hello[^1]\n\n[^1]: note', {
+      sourcePath: 'f.md',
+      extension: '.md',
+    });
+    expect(
+      foot.diagnostics.some((d) => d.construct.includes('footnote') && d.severity === 'error'),
+    ).toBe(true);
+    const math = convertBodyToPortableText('$$x+1$$', { sourcePath: 'm.md', extension: '.md' });
+    expect(
+      math.diagnostics.some((d) => d.construct.includes('math') && d.severity === 'error'),
+    ).toBe(true);
+    const ref = convertBodyToPortableText('[link][id]\n\n[id]: https://example.com', {
+      sourcePath: 'r.md',
+      extension: '.md',
+    });
+    expect(
+      ref.diagnostics.some((d) => d.construct === 'reference-link' && d.severity === 'error'),
+    ).toBe(true);
   });
 
   it('preserves unicode/Japanese text', async () => {
@@ -162,31 +219,63 @@ describe('migration engine', () => {
   });
 
   it(
-    'scans actual repository inventory and produces deterministic report',
+    'scans actual repository inventory with explicit assertions (no silent pass)',
     { timeout: 120000 },
     async () => {
       const out = path.join(root, '.emdash/migration-dry-run');
       const r = await runMigrationDryRun({ rootDir: root, outDir: out });
-      // real inventory (from source of truth)
-      expect(r.report.totals.discovered).toBe(89); // 66 blog + 23 authors
+      expect(r.report.totals.discovered).toBe(89);
       expect(r.report.totals.byLocale.en).toBe(22);
       expect(r.report.totals.byLocale.es).toBe(22);
       expect(r.report.totals.byLocale.ja).toBe(22);
-      expect(r.report.totals.byLocale.unknown).toBe(23); // authors
+      expect(r.report.totals.byLocale.unknown).toBe(23);
       expect(r.report.totals.duplicateIdentifiers).toBe(0);
-      expect(r.report.totals.converted).toBeGreaterThan(0);
-      // no silent drop: manifest entries == discovered
-      expect(r.manifest.entries.length).toBe(r.report.totals.discovered);
-      // stable ids
-      const ids = new Set(r.manifest.entries.map((e) => e.sourceId));
-      expect(ids.size).toBe(r.manifest.entries.length);
+      expect(r.report.totals.missingAuthorReferences).toBe(0);
+      // code fences exist in real repo => unverified mapping diagnostics are expected
+      expect(r.report.totals.unsupportedConstructs).toBeGreaterThan(0);
+      expect(r.report.totals.blocked).toBeGreaterThan(0);
+      expect(r.report.totals.invalid).toBe(r.report.totals.blocked); // blocked docs are invalid
+      expect(r.report.totals.converted).toBe(89 - r.report.totals.blocked);
+      expect(r.manifest.entries.length).toBe(89);
+      expect(new Set(r.manifest.entries.map((e) => e.sourceId)).size).toBe(89);
+      // diagnostic accounting reconciles
+      expect(r.report.totals.errors).toBe(
+        r.report.diagnostics.filter((d: any) => d.severity === 'error').length,
+      );
+      expect(r.report.totals.warnings).toBe(
+        r.report.diagnostics.filter((d: any) => d.severity === 'warning').length,
+      );
+      expect(r.report.totals.validationErrors + r.report.totals.conversionErrors).toBe(
+        r.report.totals.errors,
+      );
+      // manifest status reconciles
+      expect(r.manifest.entries.filter((e: any) => e.validationStatus === 'invalid').length).toBe(
+        r.report.totals.invalid,
+      );
+      expect(r.manifest.entries.filter((e: any) => e.conversionStatus === 'blocked').length).toBe(
+        r.report.totals.blocked,
+      );
       // deterministic rerun
       const r2 = await runMigrationDryRun({ rootDir: root, outDir: out });
       expect(r2.manifest).toEqual(r.manifest);
-      // report files written
-      await expect(fs.stat(path.join(out, 'migration-manifest.json'))).resolves.toBeTruthy();
-      // exit code depends on content; assert report exists and is consistent
-      expect([0, 1]).toContain(r.exitCode);
+      // exit code must reflect blocking state
+      expect(r.exitCode).toBe(1);
     },
   );
+
+  it('preserves non-empty author body content', async () => {
+    const { documents } = await discoverSources({
+      rootDir: root,
+      blogDir: path.join(root, 'src/content/blog'),
+      authorsDir: path.join(root, 'src/content/authors'),
+    });
+    const team = documents.find((d) => d.relativePath.endsWith('authors/astro-batavia-team.md'))!;
+    const res = normalizeDocument(team);
+    const doc = res.document as any;
+    expect(doc.bodyMarkdown).toContain('future of the web');
+    expect(JSON.stringify(doc.bodyPortableText)).toContain('future of the web');
+    expect(
+      res.diagnostics.some((d: any) => d.construct === 'author-body' && d.severity === 'warning'),
+    ).toBe(true);
+  });
 });

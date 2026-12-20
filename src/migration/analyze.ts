@@ -203,14 +203,27 @@ export function buildReport(args: {
   const ids = args.manifest.entries.map((e) => e.sourceId);
   const dupIds = ids.filter((id, i) => ids.indexOf(id) !== i);
 
-  const unsupportedConstructs = diagnostics.filter(
-    (d) =>
-      d.severity === 'error' &&
-      (d.construct.startsWith('unsupported') ||
-        d.construct.includes('mdx') ||
-        d.construct.includes('html') ||
-        d.construct === 'table'),
+  const validationErrorConstructs = new Set([
+    'frontmatter',
+    'title',
+    'description',
+    'pubDate',
+    'categories',
+    'tags',
+    'draft',
+    'locale',
+    'slug',
+    'name',
+    'bio',
+    'editDate',
+  ]);
+  const validationErrors = diagnostics.filter(
+    (d) => d.severity === 'error' && validationErrorConstructs.has(d.construct),
   ).length;
+  const conversionErrors = diagnostics.filter(
+    (d) => d.severity === 'error' && !validationErrorConstructs.has(d.construct),
+  ).length;
+  const unsupportedConstructs = conversionErrors; // all non-validation conversion/construct errors
 
   return {
     totals: {
@@ -221,6 +234,8 @@ export function buildReport(args: {
       invalid: args.manifest.entries.filter((e) => e.validationStatus === 'invalid').length,
       converted: args.manifest.entries.filter((e) => e.conversionStatus === 'converted').length,
       blocked: args.manifest.entries.filter((e) => e.conversionStatus === 'blocked').length,
+      validationErrors,
+      conversionErrors,
       unsupportedConstructs,
       missingAuthorReferences: missingAuthorRefs.size,
       duplicateIdentifiers: new Set(dupIds).size,
@@ -230,6 +245,7 @@ export function buildReport(args: {
       ).length,
       mediaReferences: args.media.length,
       warnings: diagnostics.filter((d) => d.severity === 'warning').length,
+      errors: diagnostics.filter((d) => d.severity === 'error').length,
     },
     diagnostics: diagnostics.sort((a, b) =>
       (a.sourcePath + a.construct + a.reason).localeCompare(b.sourcePath + b.construct + b.reason),

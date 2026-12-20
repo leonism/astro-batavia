@@ -77,6 +77,10 @@ export interface NormalizedPost {
   editDate?: string;
   draft: boolean;
   authorRef?: string;
+  authorImage?: string;
+  authorURL?: string;
+  comment?: boolean;
+  readingTime?: string;
   categories: string[];
   tags: string[];
   keywords: string[];
@@ -105,6 +109,8 @@ export interface NormalizedAuthor {
   name: string;
   bio: string;
   bioPortableText: PortableTextNode[];
+  bodyMarkdown?: string;
+  bodyPortableText: PortableTextNode[];
   avatar?: string;
   role?: string;
   social: Record<string, string>;
@@ -163,6 +169,8 @@ export interface MigrationReport {
     invalid: number;
     converted: number;
     blocked: number;
+    validationErrors: number;
+    conversionErrors: number;
     unsupportedConstructs: number;
     missingAuthorReferences: number;
     duplicateIdentifiers: number;
@@ -170,6 +178,7 @@ export interface MigrationReport {
     missingTranslationVariants: number;
     mediaReferences: number;
     warnings: number;
+    errors: number;
   };
   diagnostics: Diagnostic[];
   media: MediaReference[];

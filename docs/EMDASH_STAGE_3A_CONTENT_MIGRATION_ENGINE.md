@@ -11,13 +11,14 @@ Deterministic, idempotent pipeline that scans Astro Markdown/MDX content, valida
 - Discovered: **89** documents (`src/content/blog` + `src/content/authors`)
 - Blog: 66 (en 22, es 22, ja 22) — `.mdx` 63, `.md` 3
 - Authors: 23 (`.md`)
-- Valid: 89, Invalid: 0, Converted: 89, Blocked: 0
-- Unsupported construct errors: 0
 - Missing author references: 0
 - Duplicate identifiers: 0
 - Translation candidates: 22 (all locales present, none auto-verified)
 - Media references: 89
-- Warnings: 1 (`translationKey` preserved as unknown frontmatter)
+- Warnings include preserved unknown frontmatter (`translationKey`) and preserved non-empty author bodies.
+- Valid: 83, Invalid: 6, Converted: 83, Blocked: 6
+- Validation errors: 0, Conversion/unsupported errors: 9, Warnings: 2
+- Blocking conversion diagnostics are reported explicitly (no silent drop). Fenced code blocks are preserved as source but marked `unverified-pt-code-block` until EmDash target schema is verified; this makes affected docs blocked/manual-mapping (6 docs / 9 fenced-code diagnostics).
 
 ## Architecture
 
@@ -60,7 +61,7 @@ Exit code: non-zero when invalid/blocked documents exist.
 
 - MDX import/export, JSX elements/expressions.
 - Raw HTML.
-- Tables (not verified against target EmDash schema).
+- Tables, GFM task-list checkbox state, footnotes, math, reference-style definitions (not verified/supported).
 - Footnotes/reference links/math.
 - Inline images inside text blocks.
   Diagnostic fields: source file, locale, slug, construct, location, severity, reason, remediation. Severity `error` => blocked.
@@ -84,4 +85,4 @@ Exit code: non-zero when invalid/blocked documents exist.
 - Translation groups are candidates only (human verification required).
 - Table/MDX/HTML content blocked until explicit mapping exists.
 - Author refs validated by name/slug match; no CMS user merge.
-- `translationKey` frontmatter observed in source and preserved as unknown.
+- `translationKey` and other unmapped frontmatter preserved as unknown (not discarded). Author bodies preserved; non-empty bodies warned for mapping review.

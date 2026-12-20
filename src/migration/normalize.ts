@@ -103,6 +103,10 @@ function normalizePost(doc: SourceDocument): NormalizedResult {
     editDate,
     draft: typeof fm.draft === 'boolean' ? fm.draft : true,
     authorRef: asOptionalString(fm.author),
+    authorImage: asOptionalString(fm.authorImage),
+    authorURL: asOptionalString(fm.authorURL),
+    comment: typeof fm.comment === 'boolean' ? fm.comment : undefined,
+    readingTime: asOptionalString(fm.readingTime),
     categories: stringArray(fm.categories),
     tags: stringArray(fm.tags),
     keywords: stringArray(fm.keywords),
@@ -160,6 +164,29 @@ function normalizeAuthor(doc: SourceDocument): NormalizedResult {
     ...bioConverted.diagnostics.map((d) => ({ ...d, construct: `bio:${d.construct}` })),
   );
 
+  const bodyMarkdown = doc.body.trim() ? doc.body : undefined;
+  const bodyConverted = bodyMarkdown
+    ? convertBodyToPortableText(bodyMarkdown, {
+        sourcePath: doc.relativePath,
+        slug,
+        extension: doc.extension,
+      })
+    : { body: [], diagnostics: [] as any[], blocked: false };
+  if (bodyMarkdown) {
+    diagnostics.push(
+      ...bodyConverted.diagnostics.map((d) => ({ ...d, construct: `body:${d.construct}` })),
+    );
+    diagnostics.push({
+      sourcePath: doc.relativePath,
+      slug,
+      construct: 'author-body',
+      severity: 'warning',
+      reason:
+        'Author document has body content outside frontmatter; preserved in bodyPortableText/bodyMarkdown.',
+      remediation: 'Confirm target EmDash author body mapping before import.',
+    });
+  }
+
   const normalized: NormalizedAuthor = {
     sourceId: `author:${slug}`,
     contentType: 'author',
@@ -167,6 +194,8 @@ function normalizeAuthor(doc: SourceDocument): NormalizedResult {
     name: asString(fm.name),
     bio: bioText,
     bioPortableText: bioConverted.body,
+    bodyMarkdown,
+    bodyPortableText: bodyConverted.body,
     avatar: asOptionalString(fm.avatar),
     role: asOptionalString(fm.role),
     social: isObject(fm.social)
@@ -179,7 +208,9 @@ function normalizeAuthor(doc: SourceDocument): NormalizedResult {
     sameAs: stringArray(fm.sameAs),
     unknownFrontmatter,
   };
-  const blocked = diagnostics.some((d) => d.severity === 'error');
+  const blocked =
+    diagnostics.some((d) => d.severity === 'error') || (bodyConverted as any).blocked === true;
+
   return { document: normalized, diagnostics, blocked };
 }
 

@@ -38,6 +38,30 @@ export function convertBodyToPortableText(
   const key = makeKeyFactory('k');
   const markKey = makeKeyFactory('m');
 
+  // secondary guard for constructs that may parse as plain text without dedicated plugins
+  if (/\$\$[\s\S]+?\$\$|(^|[^\\])\$[^\n$]+\$/.test(markdown)) {
+    addDiag(
+      diagnostics,
+      opts,
+      'math-suspected',
+      'error',
+      'Math-like syntax detected; math conversion not supported.',
+      undefined,
+      'Remove math or convert manually.',
+    );
+  }
+  if (/\[\^[^\]]+\]/.test(markdown) || /^\[\^[^\]]+\]:/m.test(markdown)) {
+    addDiag(
+      diagnostics,
+      opts,
+      'footnote-suspected',
+      'error',
+      'Footnote syntax detected; footnote conversion not supported.',
+      undefined,
+      'Inline footnote content manually.',
+    );
+  }
+
   const parser = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml']);
   if (opts.extension === '.mdx') parser.use(remarkMdx);
   let tree: Root;
@@ -120,13 +144,13 @@ export function convertBodyToPortableText(
         node,
         'Inline footnote content manually.',
       );
-    if (t === 'imageReference' || t === 'linkReference')
+    if (t === 'imageReference' || t === 'linkReference' || t === 'definition')
       addDiag(
         diagnostics,
         opts,
         'reference-link',
         'error',
-        'Reference-style link/image not supported by converter',
+        'Reference-style link/image/definition not supported by converter',
         node,
         'Convert to inline link/image.',
       );
@@ -212,6 +236,15 @@ function convertBlock(
       convertList(node as List, out, diagnostics, opts, key, markKey, 1);
       return;
     case 'code':
+      addDiag(
+        diagnostics,
+        opts,
+        'unverified-pt-code-block',
+        'error',
+        'Fenced code block mapped to custom `codeBlock` node; EmDash target schema not verified in this repo.',
+        node,
+        'Verify EmDash code block schema before import; original source preserved in node.',
+      );
       out.push({
         _type: 'codeBlock',
         _key: key(),
@@ -234,6 +267,15 @@ function convertBlock(
       return;
     case 'image': {
       const img = node as any;
+      addDiag(
+        diagnostics,
+        opts,
+        'unverified-pt-image-reference',
+        'error',
+        'Image mapped to custom `imageReference` node; EmDash target schema not verified in this repo.',
+        node,
+        'Verify EmDash image schema before import; original URL/alt preserved in node.',
+      );
       out.push({
         _type: 'imageReference',
         _key: key(),
@@ -274,6 +316,17 @@ function convertList(
 ) {
   const itemType = list.ordered ? 'number' : 'bullet';
   for (const item of list.children as ListItem[]) {
+    if ((item as any).checked === true || (item as any).checked === false) {
+      addDiag(
+        diagnostics,
+        opts,
+        'gfm-task-list',
+        'error',
+        'GFM task-list checkbox state is not preserved by Portable Text conversion.',
+        item,
+        'Convert task list manually.',
+      );
+    }
     let paraDone = false;
     for (const child of item.children as Content[]) {
       if (child.type === 'paragraph' && !paraDone) {
