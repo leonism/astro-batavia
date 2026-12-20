@@ -28,70 +28,99 @@ function makeContext(options: {
 }
 
 const htmlDoc = `<!doctype html><html><body>
-<nav>Nav</nav>
+<nav>Nav <a href="/nav">skip</a></nav>
 <main>
   <h1>Hello</h1>
-  <p>World</p>
+  <p>World <a href="/x">link</a></p>
+  <ul><li>One</li><li>Two</li></ul>
+  <pre><code class="language-js">const x = 1;</code></pre>
   <aside>Side</aside>
   <div class="sr-only">Hidden</div>
+  <script>console.log('nope')</script>
+  <style>body{}</style>
 </main>
 <footer>Foot</footer>
 </body></html>`;
 
 let convertHtmlToMarkdown: typeof import('./middleware').convertHtmlToMarkdown;
-let markdownUnavailableResponse: typeof import('./middleware').markdownUnavailableResponse;
 let maybeMarkdownResponse: typeof import('./middleware').maybeMarkdownResponse;
 let onRequest: typeof import('./middleware').onRequest;
 
 beforeAll(async () => {
   const mod = await import('./middleware');
   convertHtmlToMarkdown = mod.convertHtmlToMarkdown;
-  markdownUnavailableResponse = mod.markdownUnavailableResponse;
   maybeMarkdownResponse = mod.maybeMarkdownResponse;
   onRequest = mod.onRequest;
 });
 
 describe('convertHtmlToMarkdown', () => {
-  it('converts main content and strips unwanted elements', { timeout: 30000 }, async () => {
-    const md = await convertHtmlToMarkdown(htmlDoc);
-    expect(md).not.toBeNull();
+  it('extracts main content and strips unwanted elements', () => {
+    const md = convertHtmlToMarkdown(htmlDoc);
     expect(md).toContain('# Hello');
-    expect(md).toContain('World');
+    expect(md).toContain('World [link](/x)');
     expect(md).not.toContain('Nav');
     expect(md).not.toContain('Foot');
     expect(md).not.toContain('Side');
     expect(md).not.toContain('Hidden');
+    expect(md).not.toContain("console.log('nope')");
+    expect(md).not.toContain('body{}');
   });
 
-  it('returns null when DOM parser is unavailable', async () => {
-    const md = await convertHtmlToMarkdown(htmlDoc, async () => null);
-    expect(md).toBeNull();
+  it('preserves headings, paragraphs, links, lists, and fenced code blocks', () => {
+    const md = convertHtmlToMarkdown(htmlDoc);
+    expect(md).toMatch(/^# Hello/m);
+    expect(md).toContain('[link](/x)');
+    expect(md).toMatch(/[*-]\s+One/);
+    expect(md).toMatch(/[*-]\s+Two/);
+    expect(md).toContain('```');
+    expect(md).toContain('const x = 1;');
   });
-});
 
-describe('markdownUnavailableResponse', () => {
-  it('is explicit and does not claim markdown/html success', async () => {
-    const res = markdownUnavailableResponse();
-    expect(res.status).toBe(501);
-    expect(res.headers.get('content-type')).toContain('text/plain');
-    expect(res.headers.get('vary')).toBe('Accept');
-    await expect(res.text()).resolves.toContain('unavailable');
+  it('falls back to body when main is missing', () => {
+    const md = convertHtmlToMarkdown('<html><body><h2>Only body</h2><p>Text</p></body></html>');
+    expect(md).toContain('## Only body');
+    expect(md).toContain('Text');
+  });
+
+  it('uses the worker-compatible DOM parser (linkedom/worker) and handles empty documents', async () => {
+    const source = await import('node:fs/promises').then((fs) =>
+      fs.readFile(new URL('./middleware.ts', import.meta.url), 'utf8'),
+    );
+    expect(source).toContain("from 'linkedom/worker'");
+    expect(source).not.toContain("from 'jsdom'");
+
+    expect(convertHtmlToMarkdown('')).toBe('');
+    expect(convertHtmlToMarkdown('<html><body></body></html>')).toBe('');
   });
 });
 
 describe('maybeMarkdownResponse', () => {
-  it('returns explicit 501 when converter is unavailable (no silent HTML fallback)', async () => {
+  it('returns markdown response for HTML input', async () => {
     const htmlResponse = new Response(htmlDoc, {
       status: 200,
-      headers: { 'content-type': 'text/html; charset=utf-8' },
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'public, max-age=60',
+      },
     });
-    const res = await maybeMarkdownResponse(htmlResponse, async () => null);
-    expect(res.status).toBe(501);
-    expect(res.headers.get('content-type')).toContain('text/plain');
-    expect(res.headers.get('content-type')).not.toContain('text/markdown');
+    const res = await maybeMarkdownResponse(htmlResponse);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
+    expect(res.headers.get('vary')).toBe('Accept');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60');
     const body = await res.text();
+    expect(body).toContain('# Hello');
     expect(body).not.toContain('<main>');
-    expect(body).toContain('unavailable');
+  });
+
+  it('leaves non-HTML responses unchanged', async () => {
+    const json = new Response('{"ok":true}', {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+    const res = await maybeMarkdownResponse(json);
+    expect(res.headers.get('content-type')).toContain('application/json');
+    await expect(res.text()).resolves.toBe('{"ok":true}');
   });
 });
 
@@ -113,7 +142,7 @@ describe('onRequest markdown negotiation', () => {
     await expect(res.text()).resolves.toContain('<h1>Hi</h1>');
   });
 
-  it('returns markdown when markdown is requested and converter is available', async () => {
+  it('returns markdown when markdown is requested', async () => {
     const context = makeContext({ accept: 'text/markdown' });
     const next = vi.fn(
       async () =>
@@ -130,10 +159,9 @@ describe('onRequest markdown negotiation', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
     expect(res.headers.get('vary')).toBe('Accept');
-    expect(res.headers.get('cache-control')).toBe('public, max-age=60');
     const body = await res.text();
     expect(body).toContain('# Hello');
-    expect(body).toContain('World');
+    expect(body).toContain('World [link](/x)');
     expect(body).not.toContain('Nav');
     expect(body).not.toContain('<main>');
   });

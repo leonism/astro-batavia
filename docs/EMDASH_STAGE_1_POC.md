@@ -53,7 +53,7 @@ Findings:
 - The PoC server build succeeds (Astro + Cloudflare adapter + EmDash integration) without launching workerd.
 - Local macOS 12.6.0 still cannot run workerd/miniflare (`miniflare` requires macOS 13.5+); that blocks only local runtime, not Linux CI.
 - `src/live.config.ts` is auto-discovered by Astro; leaving it in `src/` broke the default static build. It is kept at `src/poc/live.config.ts` and copied only into an isolated throwaway runner for PoC runs.
-- `src/middleware.ts` previously imported `jsdom` at module scope; `jsdom -> whatwg-url -> tr46` hits `require("punycode/")`, which the workerd bundle cannot resolve. Middleware now lazy-loads jsdom only for `Accept: text/markdown` negotiation. If the DOM parser is unavailable (Worker runtime), it returns an explicit `501 text/plain` (not HTML/markdown) so the response format is not misrepresented; normal HTML requests are unaffected. Node/static builds keep the original markdown conversion path.
+- `src/middleware.ts` previously imported `jsdom` at module scope; `jsdom -> whatwg-url -> tr46` hits `require("punycode/")`, which the workerd bundle cannot resolve. Final fix: middleware uses `linkedom/worker` (Worker-compatible DOM parser) + existing `turndown` conversion, so the same extraction rules run in Node and Cloudflare Worker runtimes. It still prefers `main` (falls back to `body`), strips nav/footer/scripts/styles/sidebars/hidden content, preserves headings/paragraphs/links/lists/code blocks, and returns `text/markdown; charset=utf-8` with `Vary: Accept` and existing cache-control behavior. Normal HTML requests are unchanged; no silent HTML fallback for markdown requests.
 
 ## 4. Installation instructions
 
@@ -261,7 +261,7 @@ Linux CI runtime run [50579582348](https://github.com/leonism/astro-batavia/acti
 - No locale/translation runtime proof.
 - No content migration.
 - Security smoke is not a full audit (no role-matrix beyond admin PAT, no preview-token abuse tests, no edge/WAF/header audit).
-- Middleware `Accept: text/markdown` negotiation works in Node (jsdom available) and is explicitly `501 text/plain` in Worker runtimes where jsdom cannot load; this is isolated to that negotiation path and does not affect normal HTML responses.
+- Middleware `Accept: text/markdown` negotiation uses `linkedom/worker` + `turndown` (no jsdom runtime dependency) so it works in Node and Worker runtimes; smoke test verifies Worker HTTP 200 `text/markdown` response. Normal HTML responses unaffected.
 - PoC pages are isolated (`/poc*`), not wired into production routes.
 
 ## 18. Technical risks

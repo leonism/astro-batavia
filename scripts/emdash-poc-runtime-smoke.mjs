@@ -452,6 +452,29 @@ async function main() {
       length: adminAfter.text.length,
     });
   }
+  // 16. Markdown negotiation on Worker runtime: same route, different Accept.
+  const pocMarkdown = await request('/poc', { headers: { Accept: 'text/markdown' } });
+  const markdownContentType = pocMarkdown.contentType;
+  const markdownBody = pocMarkdown.text;
+  const markdownNegotiated =
+    pocMarkdown.status === 200 &&
+    markdownContentType.includes('text/markdown') &&
+    markdownBody.includes(draftTitle) &&
+    !markdownBody.toLowerCase().includes('<!doctype html') &&
+    !markdownBody.toLowerCase().includes('<main');
+  record('markdown-negotiation', {
+    status: pocMarkdown.status,
+    contentType: markdownContentType,
+    hasPublishedTitle: markdownBody.includes(draftTitle),
+    looksLikeMarkdown: !markdownBody.toLowerCase().includes('<!doctype html'),
+  });
+  if (!markdownNegotiated) {
+    fail('worker/markdown-negotiation', {
+      status: pocMarkdown.status,
+      contentType: markdownContentType,
+      body: markdownBody.slice(0, 500),
+    });
+  }
 
   const setupAfter = await request('/_emdash/api/setup/status');
   record('setup-status-after', { status: setupAfter.status, body: setupAfter.json });

@@ -1,87 +1,44 @@
 import { defineMiddleware } from 'astro:middleware';
+import { parseHTML } from 'linkedom/worker';
 import TurndownService from 'turndown';
 
-type JsdomModule = typeof import('jsdom');
+const UNWANTED_SELECTORS = [
+  'nav',
+  'footer',
+  'script',
+  'style',
+  'noscript',
+  '.no-print',
+  '#cookie-banner',
+  '[role="navigation"]',
+  'aside',
+  '.sr-only', // Skip screen reader only content
+] as const;
 
-/**
- * jsdom pulls in tr46, which does a CommonJS `require("punycode/")`. That
- * cannot be resolved in the Cloudflare Worker runtime, so a static import
- * breaks every request. Load it on demand; callers decide failure behavior.
- */
-export async function loadJsdom(): Promise<JsdomModule | null> {
-  try {
-    return await import('jsdom');
-  } catch {
-    return null;
-  }
-}
+export function convertHtmlToMarkdown(html: string): string {
+  const { document } = parseHTML(html);
+  const contentNode = document.querySelector('main') ?? document.body ?? document.documentElement;
+  if (!contentNode) return '';
 
-export async function convertHtmlToMarkdown(
-  html: string,
-  load: () => Promise<JsdomModule | null> = loadJsdom,
-): Promise<string | null> {
-  const jsdom = await load();
-  if (!jsdom) return null;
+  UNWANTED_SELECTORS.forEach((selector) => {
+    contentNode.querySelectorAll(selector).forEach((el) => el.remove());
+  });
 
   const turndownService = new TurndownService({
     headingStyle: 'atx',
     codeBlockStyle: 'fenced',
   });
 
-  const dom = new jsdom.JSDOM(html);
-  const document = dom.window.document;
-
-  // Extract content for markdown
-  let contentNode: Element | null = document.querySelector('main');
-  if (!contentNode) {
-    contentNode = document.body;
-  }
-
-  // Cleanup unwanted elements to keep the markdown clean
-  const unwantedSelectors = [
-    'nav',
-    'footer',
-    'script',
-    'style',
-    'noscript',
-    '.no-print',
-    '#cookie-banner',
-    '[role="navigation"]',
-    'aside',
-    '.sr-only', // Skip screen reader only content
-  ];
-  unwantedSelectors.forEach((selector) => {
-    contentNode?.querySelectorAll(selector).forEach((el: Element) => el.remove());
-  });
-
-  return turndownService.turndown(contentNode?.innerHTML || '');
+  return turndownService.turndown(contentNode.innerHTML || '');
 }
 
-export function markdownUnavailableResponse(): Response {
-  return new Response('Markdown content negotiation is unavailable in this runtime.', {
-    status: 501,
-    headers: {
-      'Content-Type': 'text/plain; charset=utf-8',
-      Vary: 'Accept',
-      'Cache-Control': 'no-store',
-    },
-  });
-}
-
-export async function maybeMarkdownResponse(
-  response: Response,
-  load: () => Promise<JsdomModule | null> = loadJsdom,
-): Promise<Response> {
+export async function maybeMarkdownResponse(response: Response): Promise<Response> {
   const contentType = response.headers.get('content-type') || '';
   if (response.status !== 200 || !contentType.includes('text/html')) return response;
 
   // Clone the response so we can read the text without consuming the original body
   const html = await response.clone().text();
-  const markdown = await convertHtmlToMarkdown(html, load);
-  if (markdown === null) {
-    console.warn('[middleware] markdown negotiation unavailable: jsdom could not be loaded');
-    return markdownUnavailableResponse();
-  }
+  const markdown = convertHtmlToMarkdown(html);
 
   return new Response(markdown, {
     status: 200,
