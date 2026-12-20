@@ -3,8 +3,21 @@ name: EmDash Stage 1 Runtime
 # Isolated Stage 1 proof-of-concept validation. No production deploy, no
 # Cloudflare credentials, no remote D1/R2/DNS. Everything runs against local
 # workerd/miniflare bindings on the runner.
+#
+# `workflow_dispatch` is the manual entry point, but GitHub only registers a
+# dispatchable workflow once it exists on the default branch, and Stage 1 must
+# not touch `main`. The scoped `push` trigger is the branch-local stand-in: it
+# only fires for this workflow file and the smoke script on this branch.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/emdash-stage-1-poc
+    paths:
+      - .github/workflows/emdash-stage-1-runtime.yml
+      - scripts/emdash-poc-runtime-smoke.mjs
+      - astro.poc.config.mjs
+      - cloudflare.poc.config.ts
 
 concurrency:
   group: emdash-stage-1-runtime-${{ github.ref }}
