@@ -334,12 +334,19 @@ describe('Stage 3E-1 readiness gate', () => {
     const conflict = tr.find((e) => e.candidateId?.includes('devops-automation-strategies'))!;
     expect(conflict.scope).toBe('translation-candidate');
     expect(conflict.sourceId).toBeUndefined();
+    expect(conflict.sourcePath).toBe('(translation-candidate)');
+    expect(conflict.originalDiagnostic.sourcePath).toBe('(translation-candidate)');
     expect(conflict.blocksContentReadiness).toBe(false);
     expect(conflict.blocksTranslationRelationship).toBe(true);
     expect(conflict.affectedRecords?.map((r) => r.sourceId).sort()).toEqual([
       'post:en:devops-automation-strategies',
       'post:es:devops-automation-strategies',
       'post:ja:devops-automation-strategies',
+    ]);
+    expect(conflict.affectedRecords?.map((r) => r.sourcePath).sort()).toEqual([
+      'src/content/blog/en/devops-automation-strategies.mdx',
+      'src/content/blog/es/devops-automation-strategies.mdx',
+      'src/content/blog/ja/devops-automation-strategies.mdx',
     ]);
 
     const partial = tr.find((e) => e.candidateId?.includes('cloud-computing-evolution'))!;

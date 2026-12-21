@@ -586,7 +586,7 @@ export function buildMigrationReadiness(input: {
       severity,
       construct: 'translation-candidate-review',
       originalDiagnostic: {
-        sourcePath: cand.sourceRecords?.[0]?.sourcePath ?? '(translation-candidate)',
+        sourcePath: '(translation-candidate)',
         construct: 'translation-candidate-review',
         severity,
         reason,
