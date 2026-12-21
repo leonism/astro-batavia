@@ -14,6 +14,8 @@ import { buildImportPlan } from './adapter.js';
 import { buildMappingReport, renderMappingReportMd } from './mapping-report.js';
 import { renderBylineResolutionReportMd } from './byline.js';
 import { buildMediaInventory, renderMediaInventoryReportMd } from '../media.js';
+import { buildTaxonomyResolution, renderTaxonomyResolutionReportMd } from '../taxonomy.js';
+import { buildTranslationResolution, renderTranslationResolutionReportMd } from '../translation.js';
 
 export interface ImportRunOptions {
   rootDir: string;
@@ -47,6 +49,8 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
   const media = collectMedia(normalized, opts.rootDir);
   const mediaInventory = buildMediaInventory(media, opts.rootDir);
   const translationCandidates = buildTranslationCandidates(posts);
+  const taxonomy = buildTaxonomyResolution(posts);
+  const translation = buildTranslationResolution(posts, translationCandidates);
   // collision diagnostics mirrored like Stage 3A
   for (const cand of translationCandidates) {
     for (const c of cand.collisions) {
@@ -65,6 +69,10 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
       }
     }
   }
+  for (const d of translation.diagnostics) {
+    const entry = normalized.find((n) => n.normalized?.sourcePath === d.sourcePath);
+    if (entry) entry.diagnostics.push(d);
+  }
   const manifest2 = buildManifest(normalized);
   const stage3a = buildReport({
     sources: documents,
@@ -81,6 +89,7 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     authors,
     reportTranslationCandidatesCount: translationCandidates.length,
     mediaInventory: mediaInventory.inventory,
+    taxonomy,
   });
   mediaInventory.report.importPlanImpact = mediaImpact;
 
@@ -157,6 +166,17 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     stableStringify(mediaInventory.duplicateGroups) + '\n',
     'utf8',
   );
+  // Stage 3D-4 taxonomy/translation resolution artifacts.
+  await fs.writeFile(path.join(opts.outDir, 'taxonomy-inventory.json'), stableStringify(taxonomy.inventory) + '\n', 'utf8');
+  await fs.writeFile(path.join(opts.outDir, 'taxonomy-mapping.json'), stableStringify(taxonomy.mappings) + '\n', 'utf8');
+  await fs.writeFile(path.join(opts.outDir, 'taxonomy-resolution-report.json'), stableStringify(taxonomy.report) + '\n', 'utf8');
+  await fs.writeFile(path.join(opts.outDir, 'taxonomy-resolution-report.md'), renderTaxonomyResolutionReportMd(taxonomy.report) + '\n', 'utf8');
+  await fs.writeFile(path.join(opts.outDir, 'taxonomy-collisions.json'), stableStringify(taxonomy.collisions) + '\n', 'utf8');
+  await fs.writeFile(path.join(opts.outDir, 'translation-inventory.json'), stableStringify(translation.inventory) + '\n', 'utf8');
+  await fs.writeFile(path.join(opts.outDir, 'translation-candidate-mapping.json'), stableStringify(translation.report) + '\n', 'utf8');
+  await fs.writeFile(path.join(opts.outDir, 'translation-resolution-report.json'), stableStringify(translation.report) + '\n', 'utf8');
+  await fs.writeFile(path.join(opts.outDir, 'translation-resolution-report.md'), renderTranslationResolutionReportMd(translation.report) + '\n', 'utf8');
+  await fs.writeFile(path.join(opts.outDir, 'translation-editorial-review.json'), stableStringify(translation.editorialReview) + '\n', 'utf8');
 
   return {
     plan,
@@ -165,6 +185,8 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     mappingReport,
     byline,
     mediaInventory,
+    taxonomy,
+    translation,
     exitCode: report.diagnostics.some((d) => d.severity === 'error') ? 1 : 0,
   };
 }

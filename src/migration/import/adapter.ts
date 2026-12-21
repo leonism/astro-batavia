@@ -18,6 +18,7 @@ import type {
   MediaInventory,
   MediaInventoryEntry,
 } from '../media.js';
+import type { TaxonomyResolutionResult } from '../taxonomy.js';
 
 const ADAPTER = 'emdash-stage-3b/v1' as const;
 const TARGET = {
@@ -36,6 +37,7 @@ export function buildImportPlan(input: {
   authors: NormalizedAuthor[];
   reportTranslationCandidatesCount: number;
   mediaInventory?: MediaInventory;
+  taxonomy?: TaxonomyResolutionResult;
 }): {
   plan: ImportPlan;
   report: ImportReport;
@@ -54,6 +56,7 @@ export function buildImportPlan(input: {
   }
   const mediaFor = (sourcePath: string, field: string, value?: string) =>
     value === undefined ? undefined : mediaByRef.get(`${sourcePath}|${field}|${value}`);
+  const taxonomyByKey = input.taxonomy?.bySourceKey;
 
   for (const entry of input.manifest.entries) {
     const base = {
@@ -106,6 +109,7 @@ export function buildImportPlan(input: {
           diagnostics,
           bylineRefByPostId.get(post.sourceId),
           mediaFor,
+          taxonomyByKey,
         ),
       );
       continue;
@@ -348,6 +352,7 @@ function adaptPost(
   diagnostics: Diagnostic[],
   bylineRef?: PostBylineReference,
   mediaFor?: (sourcePath: string, field: string, value?: string) => MediaInventoryEntry | undefined,
+  taxonomyByKey?: Map<string, import('../taxonomy.js').TaxonomyMapping>,
 ): PlannedRecord {
   const unresolved: Diagnostic[] = [];
   if (post.intermediateNodes.length > 0) {
@@ -483,31 +488,74 @@ function adaptPost(
     ),
   );
 
-  // Taxonomy mapping: EmDash expects termSlug values resolved in locale. Source values may be labels; no term creation/lookup.
-  if (post.categories.length > 0)
-    unresolved.push(
-      diag(
-        post.sourcePath,
-        post.locale,
-        post.slug,
-        'taxonomy-category',
-        'warning',
-        `Categories preserved but not auto-mapped (EmDash expects termSlug; source values may be labels): ${post.categories.join(', ')}`,
-        'Resolve/create category terms in EmDash and map termSlugs explicitly.',
-      ),
-    );
-  if (post.tags.length > 0)
-    unresolved.push(
-      diag(
-        post.sourcePath,
-        post.locale,
-        post.slug,
-        'taxonomy-tag',
-        'warning',
-        `Tags preserved but not auto-mapped (EmDash expects termSlug; source values may be labels): ${post.tags.join(', ')}`,
-        'Resolve/create tag terms in EmDash and map termSlugs explicitly.',
-      ),
-    );
+  // Taxonomy mapping: EmDash expects termSlug values resolved in locale.
+  // Stage 3D-4 provides deterministic proposed slug mappings with collision detection.
+  // Only resolved mappings are emitted as term slugs; unresolved remain diagnostics.
+  const resolvedTaxonomies: Record<string, string[]> = {};
+  const taxonomyMappingEvidence: Record<string, unknown> = {};
+  for (const [taxonomyType, values] of [
+    ['category', post.categories] as const,
+    ['tag', post.tags] as const,
+  ]) {
+    if (values.length === 0) continue;
+    const resolvedSlugs: string[] = [];
+    const unresolvedLabels: Array<{ label: string; reason: string }> = [];
+    const evidence: Array<Record<string, unknown>> = [];
+    for (const label of values) {
+      const key = `${taxonomyType}|${post.locale}|${label.normalize('NFC')}`;
+      const mapping = taxonomyByKey?.get(key);
+      if (mapping?.status === 'resolved') {
+        resolvedSlugs.push(mapping.proposedSlug);
+        evidence.push({
+          label,
+          status: mapping.status,
+          proposedSlug: mapping.proposedSlug,
+          sourceIdentity: mapping.sourceIdentity,
+          remoteTermId: null,
+          remoteRecordVerified: false,
+        });
+      } else {
+        const reason = mapping?.unresolvedReasons.join('; ') || 'no verified taxonomy mapping';
+        unresolvedLabels.push({ label, reason });
+        evidence.push({
+          label,
+          status: mapping?.status ?? 'unresolved-missing-mapping',
+          proposedSlug: mapping?.proposedSlug ?? null,
+          sourceIdentity: mapping?.sourceIdentity ?? null,
+          remoteTermId: null,
+          remoteRecordVerified: false,
+          reason,
+        });
+      }
+    }
+    taxonomyMappingEvidence[taxonomyType] = evidence;
+    if (resolvedSlugs.length > 0 && unresolvedLabels.length === 0) {
+      // Deterministic, de-duped by slug while preserving first-seen order.
+      const seenSlug = new Set<string>();
+      resolvedTaxonomies[taxonomyType] = resolvedSlugs.filter((s) =>
+        seenSlug.has(s) ? false : (seenSlug.add(s), true),
+      );
+    } else if (unresolvedLabels.length > 0) {
+      const construct = taxonomyType === 'category' ? 'taxonomy-category' : 'taxonomy-tag';
+      unresolved.push(
+        diag(
+          post.sourcePath,
+          post.locale,
+          post.slug,
+          construct,
+          'warning',
+          `${taxonomyType === 'category' ? 'Categories' : 'Tags'} not fully resolved for import (EmDash expects termSlugs in locale; no remote term IDs assigned): ${unresolvedLabels
+            .map((u) => `${JSON.stringify(u.label)} (${u.reason})`)
+            .join(', ')}`,
+          'Resolve/create taxonomy terms in EmDash and verify term IDs/slugs before write mode; do not guess.',
+        ),
+      );
+      // Preserve any resolved slugs as evidence only; do not emit partial payload mapping.
+      if (resolvedSlugs.length > 0) {
+        taxonomyMappingEvidence[`${taxonomyType}ResolvedSlugsNotEmitted`] = [...new Set(resolvedSlugs)];
+      }
+    }
+  }
 
   if (post.pubDate) {
     unresolved.push(
@@ -534,7 +582,7 @@ function adaptPost(
     status: 'draft',
     locale: post.locale,
     ...(Object.keys(seo).length ? { seo } : {}),
-    // taxonomies omitted: termSlug mapping not verified; source values preserved
+    ...(Object.keys(resolvedTaxonomies).length > 0 ? { taxonomies: resolvedTaxonomies } : {}),
     ...(post.pubDate ? { publishedAt: post.pubDate } : {}),
   };
 
@@ -604,6 +652,7 @@ function adaptPost(
       editDate: post.editDate,
       categoriesSource: post.categories,
       tagsSource: post.tags,
+      taxonomyMappingEvidence,
     },
   };
 }

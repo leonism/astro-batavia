@@ -142,18 +142,19 @@ const MAPPINGS: MappingRule[] = [
     destinationField: 'contentCreateBody.taxonomies.category[]',
     expectedType: 'termSlug[]',
     transformation:
-      'preserve source values only; do not emit (term-slug resolution/creation not verified)',
-    evidence: SCHEMA_EVIDENCE[1] + ' / ' + SCHEMA_EVIDENCE[5],
-    status: 'unsupported',
-    notes: 'Requires term lookup/create in target locale.',
+      'emit deterministic proposed termSlugs only when mapping is unambiguous and collision-free; unresolved/colliding values remain diagnostics (no remote term IDs/records)',
+    evidence: SCHEMA_EVIDENCE[1] + ' / ' + SCHEMA_EVIDENCE[5] + ' / Stage 3D-4 taxonomy-resolution-report.json',
+    status: 'conditional',
+    notes: 'Resolved mapping != remote term record. Write mode must create/verify real EmDash terms before import.',
   },
   {
     sourceField: 'post.frontmatter.tags[]',
     destinationField: 'contentCreateBody.taxonomies.tag[]',
     expectedType: 'termSlug[]',
-    transformation: 'preserve source values only; do not emit',
-    evidence: SCHEMA_EVIDENCE[1] + ' / ' + SCHEMA_EVIDENCE[5],
-    status: 'unsupported',
+    transformation:
+      'emit deterministic proposed termSlugs only when mapping is unambiguous and collision-free; unresolved/colliding values remain diagnostics (no remote term IDs/records)',
+    evidence: SCHEMA_EVIDENCE[1] + ' / ' + SCHEMA_EVIDENCE[5] + ' / Stage 3D-4 taxonomy-resolution-report.json',
+    status: 'conditional',
   },
   {
     sourceField: 'post.frontmatter.author',
@@ -551,7 +552,7 @@ export function buildMappingReport(input: {
       unresolvedCount: byCategory['author'] || 0,
     },
     taxonomies: {
-      rule: 'Preserve source category/tag values; do not emit termSlug assignments without verified term resolution/creation. No silent merge/dedupe across distinct terms.',
+      rule: 'Stage 3D-4 emits deterministic proposed termSlugs only for unambiguous, collision-free mappings; unresolved/colliding values remain diagnostics. No remote taxonomy IDs/records created. No silent merge/dedupe across distinct terms.',
       unresolvedCount: byCategory['taxonomy'] || 0,
     },
   };

@@ -40,6 +40,8 @@ Stage 3D-2 byline / author identity resolution (offline, no remote writes/upload
 Stage 3D-3 media inventory / duplicate analysis / R2 upload manifest (offline, no fetches/uploads):
 
 - [`EMDASH_STAGE_3D3_MEDIA_INVENTORY.md`](./EMDASH_STAGE_3D3_MEDIA_INVENTORY.md) — source media model, classification, local/symlink/traversal safety, external URL rules, duplicate evidence, SHA-256, deterministic R2 keys, EmDash media compatibility, before/after diagnostics.
+
+- [`EMDASH_STAGE_3D4_TAXONOMY_TRANSLATION.md`](./EMDASH_STAGE_3D4_TAXONOMY_TRANSLATION.md) — taxonomy inventory/mapping, slug/collision rules, EmDash 1.8.0 term/translation schema evidence, translation candidate evidence model, editorial review gate, diagnostics before/after.
 - Dry-runs also emit `media-inventory.json`, `media-inventory-report.json`, `media-inventory-report.md`, `media-upload-manifest.json`, and `media-duplicate-groups.json` in the output dir.
 
 ## Directory Structure

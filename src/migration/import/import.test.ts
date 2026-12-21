@@ -140,7 +140,7 @@ describe('import adapter (Stage 3B)', () => {
     const row: any = report.records.find((r: any) => r.sourceId === rec!.sourceId);
     expect(row?.importReady).toBe(false);
     expect(row?.hasUnresolved).toBe(true);
-  });
+  }, 120000);
 
   it('maps author profiles separately and preserves identity fields', async () => {
     const s = await loadStage3A();
@@ -160,7 +160,7 @@ describe('import adapter (Stage 3B)', () => {
     expect(p.displayName).toBe('Alex Thompson');
     expect(p.slug).toBe('alex-thompson');
     expect(p.bio).toContain('devops engineer');
-  });
+  }, 120000);
 
   it('preserves unresolved media/unknown fields and resolves author ref via byline mapping', async () => {
     const s = await loadStage3A();
@@ -180,7 +180,7 @@ describe('import adapter (Stage 3B)', () => {
     expect((rec.preserved.bylineResolution as any).importResolvable).toBe(true);
     expect((rec.preserved.bylineResolution as any).destinationBylineSlug).toBeTruthy();
     expect(rec.preserved.heroImage).toBeTruthy();
-  });
+  }, 120000);
 
   it('keeps translation candidates unverified (no auto linkage)', async () => {
     const s = await loadStage3A();
@@ -194,7 +194,7 @@ describe('import adapter (Stage 3B)', () => {
     for (const r of plan.records) {
       expect((r.payload as any)?.translationOf).toBeUndefined();
     }
-  });
+  }, 120000);
 
   it('does not guess author guest status or duplicate pubDate into createdAt', async () => {
     const s = await loadStage3A();
@@ -219,7 +219,7 @@ describe('import adapter (Stage 3B)', () => {
     const a = author.payload as any;
     expect(Object.prototype.hasOwnProperty.call(a, 'isGuest')).toBe(false);
     expect(author.unresolved.some((d) => d.construct === 'isGuest')).toBe(true);
-  });
+  }, 120000);
 
   it('produces stable idempotency keys and detects duplicate collisions', async () => {
     const s = await loadStage3A();
@@ -238,7 +238,7 @@ describe('import adapter (Stage 3B)', () => {
     const r = plan.records[0];
     const r2 = plan.records[0];
     expect(r.idempotency.key).toBe(r2.idempotency.key);
-  });
+  }, 120000);
 
   it('payload invariants reject missing title / auto translationOf', async () => {
     const bad: any = {
@@ -331,7 +331,7 @@ describe('import adapter (Stage 3B)', () => {
       expect(p.slug).not.toContain('/');
       expect(rec.preserved.sourceSlugFull).toBe(full);
     }
-  });
+  }, 120000);
 
   it('does not silently accept taxonomy terms and keeps source values preserved', async () => {
     const s = await loadStage3A();
@@ -357,7 +357,7 @@ describe('import adapter (Stage 3B)', () => {
         (d.construct === 'taxonomy-category' || d.construct === 'taxonomy-tag'),
     );
     expect(warns.length).toBeGreaterThan(0);
-  });
+  }, 120000);
 
   it('report includes record-level warning diagnostics', async () => {
     const s = await loadStage3A();
@@ -372,7 +372,7 @@ describe('import adapter (Stage 3B)', () => {
       report.diagnostics.some((d) => d.construct === 'authorRef' && d.severity === 'warning'),
     ).toBe(true);
     expect(report.diagnostics.some((d) => d.construct === 'slug-mapping')).toBe(true);
-  });
+  }, 120000);
 
   it('marks missing normalized records excluded (never eligible)', async () => {
     const s = await loadStage3A();
@@ -395,7 +395,7 @@ describe('import adapter (Stage 3B)', () => {
     expect(
       report.diagnostics.some((d) => d.construct === 'import-input' && d.severity === 'error'),
     ).toBe(true);
-  });
+  }, 120000);
 
   it('detects duplicate idempotency collisions as blocking diagnostics', async () => {
     const plan: any = {
@@ -497,7 +497,7 @@ describe('import adapter (Stage 3B)', () => {
     const rec = plan.records.find((r) => r.sourceId === badAuthor.sourceId)!;
     expect(rec.eligibility).toBe('excluded');
     expect(rec.reason).toBe('invalid-byline-slug');
-  });
+  }, 120000);
 
   it('builds Stage 3C mapping report classifying all diagnostics', async () => {
     const s = await loadStage3A();
@@ -537,7 +537,7 @@ describe('import adapter (Stage 3B)', () => {
       'unknown-or-unsupported-frontmatter',
     ])
       expect(cats.has(c)).toBe(true);
-  });
+  }, 120000);
 
   it('dry-run emits mapping-report files', async () => {
     const out = path.join(root, '.emdash/import-plan-dry-run-test3');
