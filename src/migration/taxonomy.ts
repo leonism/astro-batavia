@@ -95,9 +95,16 @@ export interface TaxonomyInventory {
   schemaEvidence: string[];
   totals: {
     sourceReferences: number;
+    /** Locale-scoped source identities (type+locale+label). */
     uniqueSourceTerms: number;
-    categories: number;
-    tags: number;
+    /** Locale-scoped category identities. */
+    categoryIdentities: number;
+    /** Locale-scoped tag identities. */
+    tagIdentities: number;
+    /** Globally distinct category labels (NFC). */
+    distinctCategoryLabels: number;
+    /** Globally distinct tag labels (NFC). */
+    distinctTagLabels: number;
     locales: string[];
   };
   terms: TaxonomySourceTerm[];
@@ -386,8 +393,10 @@ export function buildTaxonomyResolution(posts: NormalizedPost[]): TaxonomyResolu
     totals: {
       sourceReferences: terms.reduce((n, t) => n + t.referenceCount, 0),
       uniqueSourceTerms: terms.length,
-      categories: terms.filter((t) => t.taxonomyType === 'category').length,
-      tags: terms.filter((t) => t.taxonomyType === 'tag').length,
+      categoryIdentities: terms.filter((t) => t.taxonomyType === 'category').length,
+      tagIdentities: terms.filter((t) => t.taxonomyType === 'tag').length,
+      distinctCategoryLabels: new Set(terms.filter((t) => t.taxonomyType === 'category').map((t) => t.originalLabel.normalize('NFC'))).size,
+      distinctTagLabels: new Set(terms.filter((t) => t.taxonomyType === 'tag').map((t) => t.originalLabel.normalize('NFC'))).size,
       locales: [...new Set(terms.map((t) => t.locale))].sort(),
     },
     terms,
@@ -430,7 +439,7 @@ export function renderTaxonomyResolutionReportMd(report: TaxonomyResolutionRepor
   lines.push('# EmDash Stage 3D-4 Taxonomy Resolution Report', '');
   lines.push(`- Generated: ${report.generatedAt}`);
   lines.push(`- EmDash version (evidence): ${report.emdashVersion}`);
-  lines.push(`- Unique source terms: ${report.totals.uniqueSourceTerms}`);
+  lines.push(`- Unique locale-scoped source identities: ${report.totals.uniqueSourceTerms}`);
   lines.push(`- Resolved mappings: ${report.totals.resolvedMappings}`);
   lines.push(`- Unresolved mappings: ${report.totals.unresolvedMappings}`);
   lines.push(`- Collisions: ${report.totals.collisions}`);

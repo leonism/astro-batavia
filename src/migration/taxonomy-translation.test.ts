@@ -194,10 +194,35 @@ describe('Stage 3D-4 translation resolution', () => {
     expect(c.translationGroupId).toBeNull();
     expect(Object.values(c.translationOfAssignments)).toEqual([null, null, null]);
     expect(c.missingLocales).toEqual([]);
-    expect(c.evidence.some((e) => e.code === 'slug-tail-match' && e.weight === 'weak')).toBe(true);
+    expect(c.evidence.some((e) => e.code === 'slug-tail-match' && e.weight === 'informational')).toBe(true);
     expect(c.evidence.some((e) => e.code === 'author-match')).toBe(true);
     expect(c.evidence.some((e) => e.code === 'pubDate-match')).toBe(true);
     expect(c.evidence.some((e) => e.code === 'title-different')).toBe(true);
+  });
+
+  it('does not become strong for same slug/filename when structure and metadata diverge', () => {
+    const posts = [
+      post({
+        locale: 'en', slug: 'en/blog/same', title: 'A', sourcePath: 'src/content/blog/en/same.mdx',
+        verifiedPortableText: [
+          { _type: 'block', _key: '1', style: 'h1', children: [{ _type: 'span', _key: 's1', text: 'One', marks: [] }], markDefs: [] },
+          { _type: 'block', _key: '2', style: 'normal', children: [{ _type: 'span', _key: 's2', text: 'Para', marks: [] }], markDefs: [] },
+        ] as any,
+      }),
+      post({
+        locale: 'es', slug: 'es/blog/same', title: 'B', sourcePath: 'src/content/blog/es/same.mdx',
+        verifiedPortableText: [
+          { _type: 'block', _key: '1', style: 'normal', children: [{ _type: 'span', _key: 's1', text: 'Solo', marks: [] }], markDefs: [] },
+          { _type: 'block', _key: '2', style: 'normal', children: [{ _type: 'span', _key: 's2', text: 'Dos', marks: [] }], markDefs: [] },
+          { _type: 'block', _key: '3', style: 'normal', children: [{ _type: 'span', _key: 's3', text: 'Tres', marks: [] }], markDefs: [] },
+        ] as any,
+      }),
+    ];
+    const r = buildTranslationResolution(posts, buildTranslationCandidates(posts));
+    const c = r.report.candidates[0];
+    expect(c.evidence.some((e) => e.code === 'slug-tail-match')).toBe(true);
+    expect(c.evidence.some((e) => e.code === 'filename-basename-match')).toBe(true);
+    expect(c.classification).not.toBe('strong');
   });
 
   it('does not link same slug/filename when content evidence conflicts', () => {
@@ -250,6 +275,77 @@ describe('Stage 3D-4 translation resolution', () => {
     expect(c.translationOfAssignments['post:en:en/blog/a']).toBeNull();
     // conflicting author prevents strong
     expect(c.classification).toBe('conflicting');
+  });
+
+  it('does not mark strong when only localized titles/descriptions/canonical paths differ (no corroborating metadata)', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'Hello', description: 'EN', seo: { canonicalURL: 'https://site/en/blog/same' }, sourcePath: 'src/content/blog/en/same.mdx' }),
+      post({ locale: 'es', slug: 'es/blog/same', title: 'Hola', description: 'ES', seo: { canonicalURL: 'https://site/es/blog/mismo' }, sourcePath: 'src/content/blog/es/same.mdx' }),
+    ];
+    const r = buildTranslationResolution(posts, buildTranslationCandidates(posts));
+    const c = r.report.candidates[0];
+    expect(c.classification).not.toBe('strong');
+    expect(['partial', 'conflicting', 'missing']).toContain(c.classification);
+    expect(c.evidence.some((e) => e.code === 'title-different' && e.weight === 'informational')).toBe(true);
+    expect(c.evidence.some((e) => e.code === 'description-different' && e.weight === 'informational')).toBe(true);
+  });
+
+  it('marks conflicting when author/date/hero corroboration contradicts', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/en/same.mdx' }),
+      post({ locale: 'es', slug: 'es/blog/same', title: 'B', authorRef: 'Other', pubDate: '2025-01-01T00:00:00.000Z', heroImage: 'https://img/b.jpg', sourcePath: 'src/content/blog/es/same.mdx' }),
+    ];
+    const r = buildTranslationResolution(posts, buildTranslationCandidates(posts));
+    const c = r.report.candidates[0];
+    expect(c.classification).toBe('conflicting');
+    expect(c.approved).toBe(false);
+    expect(c.translationGroupId).toBeNull();
+  });
+
+  it('uses structure as corroboration only (not strong without metadata corroboration)', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'A', sourcePath: 'src/content/blog/en/same.mdx' }),
+      post({ locale: 'es', slug: 'es/blog/same', title: 'B', sourcePath: 'src/content/blog/es/same.mdx' }),
+      post({ locale: 'ja', slug: 'ja/blog/same', title: 'C', sourcePath: 'src/content/blog/ja/same.mdx' }),
+    ];
+    const r = buildTranslationResolution(posts, buildTranslationCandidates(posts));
+    const c = r.report.candidates[0];
+    expect(c.missingLocales).toEqual([]);
+    expect(c.evidence.some((e) => e.code === 'content-structure')).toBe(true);
+    expect(c.classification).toBe('partial');
+    expect(c.approved).toBe(false);
+  });
+
+  it('keeps locale-specific category/tag labels without requiring equality', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', categories: ['Blog'], tags: ['AI'], sourcePath: 'src/content/blog/en/same.mdx' }),
+      post({ locale: 'es', slug: 'es/blog/same', title: 'B', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', categories: ['Artículo'], tags: ['IA'], sourcePath: 'src/content/blog/es/same.mdx' }),
+    ];
+    const r = buildTranslationResolution(posts, buildTranslationCandidates(posts));
+    const c = r.report.candidates[0];
+    expect(c.classification).not.toBe('conflicting');
+    expect(c.evidence.some((e) => e.code === 'taxonomy-labels-localized-or-different' && e.weight === 'informational')).toBe(true);
+  });
+
+  it('never assigns translation IDs/group and keeps every candidate pending', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/en/same.mdx' }),
+      post({ locale: 'es', slug: 'es/blog/same', title: 'B', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/es/same.mdx' }),
+    ];
+    const r = buildTranslationResolution(posts, buildTranslationCandidates(posts));
+    expect(r.report.totals.approvedAutomatically).toBe(0);
+    expect(r.report.totals.translationOfIdsAssigned).toBe(0);
+    for (const c of r.report.candidates) {
+      expect(c.editorialStatus).toBe('pending');
+      expect(c.approved).toBe(false);
+      expect(c.translationGroupId).toBeNull();
+      expect(Object.values(c.translationOfAssignments).every((v) => v === null)).toBe(true);
+    }
+    for (const item of r.editorialReview.items) {
+      expect(item.editorialStatus).toBe('pending');
+      expect(item.approved).toBe(false);
+      expect(item.decision).toBeNull();
+    }
   });
 
   it('is deterministic and editorial review defaults to pending', () => {

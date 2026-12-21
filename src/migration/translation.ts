@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import type { Diagnostic, NormalizedPost, TranslationCandidate } from './types.js';
-import { stableStringify } from './utils.js';
 
 /**
  * Stage 3D-4 translation resolution (offline, evidence-based).
@@ -28,6 +27,17 @@ export interface TranslationEvidence {
   detail: string;
 }
 
+export interface TranslationStructure {
+  blockTypes: string[];
+  headingCount: number;
+  headingLevels: number[];
+  paragraphCount: number;
+  listCount: number;
+  imageCount: number;
+  codeBlockCount: number;
+  textLength: number;
+}
+
 export interface TranslationSourceRecord {
   sourceId: string;
   sourcePath: string;
@@ -44,6 +54,7 @@ export interface TranslationSourceRecord {
   categoryLabels: string[];
   tagLabels: string[];
   heroImage?: string;
+  structure: TranslationStructure;
 }
 
 export interface TranslationCandidateResolution {
@@ -142,9 +153,13 @@ export const TRANSLATION_SCHEMA_EVIDENCE = [
 ];
 
 const TRANSLATION_METHOD = [
-  'Group candidates by normalized slug tail only as a weak initial signal; never sufficient alone.',
-  'Collect evidence: slug-tail match (weak), filename basename similarity (weak), shared pubDate, shared authorRef, shared heroImage, shared canonical path pattern, complete locale coverage, locale-specific titles/descriptions present, body/content not byte-identical across locales, no duplicate locale.',
-  'Contradictions (different author/pubDate/heroImage/slug-tail mismatch inside group, duplicate locale collision, conflicting canonical cluster) reduce confidence and mark conflicting.',
+  'Seed grouping by normalized slug tail is a weak initial signal only; never proof of equivalence.',
+  'Strong corroborating metadata (supporting): shared author identity, shared publication date, shared hero image identity.',
+  'Content structure (supporting, corroboration only): compare normalized Portable Text block-type sequences, heading counts/levels, paragraph/list/image/code-block counts, and text length. Structural similarity is not semantic translation verification.',
+  'Taxonomy (informational/supporting context): compare category/tag relationships while preserving locale-specific labels; translated labels are not required to be identical.',
+  'Informational only (never counted as corroboration): different localized titles/descriptions/canonical paths/slugs, matching filenames or slug tails, locale coverage.',
+  'Conflicting: contradictory author/date/hero image, or materially different content structure.',
+  'Classification: strong requires >=2 independent corroborating metadata signals AND no contradictory evidence AND no missing locales; partial when corroboration is insufficient; conflicting on contradiction; missing when locale variants are missing; independent for ungrouped single records.',
   'Never auto-approve. editorialStatus is always pending; translationGroupId and translationOfAssignments are always null.',
 ];
 
@@ -182,6 +197,35 @@ function canonicalPath(u: string | undefined): string | null {
   }
 }
 
+function structureOf(post: NormalizedPost): TranslationStructure {
+  const blocks = post.verifiedPortableText ?? [];
+  const blockTypes = blocks.map((b: any) => {
+    if (b?._type !== 'block') return String(b?._type ?? 'unknown');
+    if (b.listItem) return `list:${b.listItem}:${b.level ?? 1}`;
+    return `block:${b.style ?? 'normal'}`;
+  });
+  const headings = blocks.filter((b: any) => b?._type === 'block' && /^h\d$/.test(b.style ?? ''));
+  const lists = blocks.filter((b: any) => b?._type === 'block' && b.listItem);
+  const paragraphs = blocks.filter((b: any) => b?._type === 'block' && (b.style ?? 'normal') === 'normal' && !b.listItem);
+  const images = blocks.filter((b: any) => b?._type === 'image');
+  const code = blocks.filter((b: any) => b?._type === 'code');
+  let textLength = 0;
+  for (const b of blocks as any[]) {
+    for (const c of b?.children ?? []) if (typeof c?.text === 'string') textLength += c.text.length;
+    if (typeof b?.code === 'string') textLength += b.code.length;
+  }
+  return {
+    blockTypes,
+    headingCount: headings.length,
+    headingLevels: headings.map((h: any) => Number(String(h.style).slice(1)) || 0),
+    paragraphCount: paragraphs.length,
+    listCount: lists.length,
+    imageCount: images.length,
+    codeBlockCount: code.length,
+    textLength,
+  };
+}
+
 function toSourceRecord(post: NormalizedPost): TranslationSourceRecord {
   return {
     sourceId: post.sourceId,
@@ -199,58 +243,111 @@ function toSourceRecord(post: NormalizedPost): TranslationSourceRecord {
     categoryLabels: [...post.categories],
     tagLabels: [...post.tags],
     heroImage: post.heroImage,
+    structure: structureOf(post),
   };
+}
+
+function sequenceSimilarity(a: string[], b: string[]): number {
+  if (a.length === 0 && b.length === 0) return 1;
+  const max = Math.max(a.length, b.length);
+  if (max === 0) return 1;
+  // LCS length for small sequences (post bodies are small).
+  const dp = Array.from({ length: a.length + 1 }, () => Array<number>(b.length + 1).fill(0));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+    }
+  }
+  return dp[a.length][b.length] / max;
 }
 
 function comparePair(a: TranslationSourceRecord, b: TranslationSourceRecord): TranslationEvidence[] {
   const ev: TranslationEvidence[] = [];
+
+  // Informational grouping signals.
   if (a.slugTail === b.slugTail) {
-    ev.push({ code: 'slug-tail-match', weight: 'weak', detail: `same slug tail ${JSON.stringify(a.slugTail)} (weak signal only; not proof)` });
+    ev.push({ code: 'slug-tail-match', weight: 'informational', detail: `same slug tail ${JSON.stringify(a.slugTail)} (weak grouping signal only; not proof)` });
   } else {
-    ev.push({ code: 'slug-tail-different', weight: 'contradicting', detail: `different slug tails ${JSON.stringify(a.slugTail)} vs ${JSON.stringify(b.slugTail)}` });
+    ev.push({ code: 'slug-tail-different', weight: 'informational', detail: `different slug tails ${JSON.stringify(a.slugTail)} vs ${JSON.stringify(b.slugTail)}` });
   }
   if (a.filename === b.filename) {
-    ev.push({ code: 'filename-basename-match', weight: 'weak', detail: `same filename basename ${JSON.stringify(a.filename)} (weak signal only; not proof)` });
+    ev.push({ code: 'filename-basename-match', weight: 'informational', detail: `same filename basename ${JSON.stringify(a.filename)} (weak grouping signal only; not proof)` });
   } else {
     ev.push({ code: 'filename-basename-different', weight: 'informational', detail: `different filename basenames ${JSON.stringify(a.filename)} vs ${JSON.stringify(b.filename)}` });
   }
+
+  // Strong corroborating metadata.
   if (same(a.authorRef, b.authorRef)) ev.push({ code: 'author-match', weight: 'supporting', detail: `same authorRef ${JSON.stringify(a.authorRef)}` });
   else if (a.authorRef && b.authorRef) ev.push({ code: 'author-different', weight: 'contradicting', detail: `different authorRef ${JSON.stringify(a.authorRef)} vs ${JSON.stringify(b.authorRef)}` });
+  else ev.push({ code: 'author-missing', weight: 'informational', detail: 'authorRef missing on one or both records' });
+
   if (same(a.pubDate, b.pubDate)) ev.push({ code: 'pubDate-match', weight: 'supporting', detail: `same pubDate ${a.pubDate}` });
   else if (a.pubDate && b.pubDate) ev.push({ code: 'pubDate-different', weight: 'contradicting', detail: `different pubDate ${a.pubDate} vs ${b.pubDate}` });
+  else ev.push({ code: 'pubDate-missing', weight: 'informational', detail: 'pubDate missing on one or both records' });
+
   if (same(a.heroImage, b.heroImage)) ev.push({ code: 'heroImage-match', weight: 'supporting', detail: 'same heroImage URL' });
   else if (a.heroImage && b.heroImage) ev.push({ code: 'heroImage-different', weight: 'contradicting', detail: 'different heroImage URLs' });
+  else ev.push({ code: 'heroImage-missing', weight: 'informational', detail: 'heroImage missing on one or both records' });
+
+  // Content structure (corroborating, not semantic proof).
+  const sim = sequenceSimilarity(a.structure.blockTypes, b.structure.blockTypes);
+  const sameHeadings = a.structure.headingCount === b.structure.headingCount && JSON.stringify(a.structure.headingLevels) === JSON.stringify(b.structure.headingLevels);
+  const countsClose = a.structure.paragraphCount === b.structure.paragraphCount && a.structure.listCount === b.structure.listCount && a.structure.imageCount === b.structure.imageCount && a.structure.codeBlockCount === b.structure.codeBlockCount;
+  ev.push({
+    code: 'content-structure',
+    weight: sim >= 0.8 && sameHeadings ? 'supporting' : sim >= 0.5 ? 'weak' : 'contradicting',
+    detail: `block-sequence similarity=${sim.toFixed(2)}; headings=${a.structure.headingCount}/${b.structure.headingCount} levels=${JSON.stringify(a.structure.headingLevels)}/${JSON.stringify(b.structure.headingLevels)}; paragraphs=${a.structure.paragraphCount}/${b.structure.paragraphCount}; lists=${a.structure.listCount}/${b.structure.listCount}; images=${a.structure.imageCount}/${b.structure.imageCount}; code=${a.structure.codeBlockCount}/${b.structure.codeBlockCount}; textLength=${a.structure.textLength}/${b.structure.textLength} (structural corroboration only, not semantic proof)`,
+  });
+  if (countsClose) ev.push({ code: 'content-counts-aligned', weight: 'supporting', detail: 'paragraph/list/image/code-block counts align' });
+  else ev.push({ code: 'content-counts-different', weight: 'weak', detail: 'paragraph/list/image/code-block counts differ' });
+
+  // Taxonomy (locale-specific labels preserved; not required to match).
+  const catsA = new Set(a.categoryLabels.map(norm));
+  const catsB = new Set(b.categoryLabels.map(norm));
+  const tagsA = new Set(a.tagLabels.map(norm));
+  const tagsB = new Set(b.tagLabels.map(norm));
+  const catOverlap = [...catsA].filter((x) => catsB.has(x));
+  const tagOverlap = [...tagsA].filter((x) => tagsB.has(x));
+  if (catOverlap.length > 0 || tagOverlap.length > 0) {
+    ev.push({ code: 'taxonomy-label-overlap', weight: 'supporting', detail: `shared category/tag labels (exact string): categories=${JSON.stringify(catOverlap)} tags=${JSON.stringify(tagOverlap.slice(0, 8))} (locale-specific labels may differ without contradiction)` });
+  } else {
+    ev.push({ code: 'taxonomy-labels-localized-or-different', weight: 'informational', detail: `no exact category/tag label overlap; categories A=${JSON.stringify(a.categoryLabels)} B=${JSON.stringify(b.categoryLabels)} (translated/localized labels are not required to match)` });
+  }
+
+  // Informational localized differences.
   if (norm(a.title) && norm(b.title) && norm(a.title) !== norm(b.title)) {
-    ev.push({ code: 'title-different', weight: 'supporting', detail: 'titles differ (compatible with translation; not proof alone)' });
+    ev.push({ code: 'title-different', weight: 'informational', detail: 'localized titles differ (compatible with translation; not proof)' });
   } else if (same(a.title, b.title)) {
-    ev.push({ code: 'title-identical', weight: 'informational', detail: 'titles identical (weak; could be untranslated or duplicate)' });
+    ev.push({ code: 'title-identical', weight: 'informational', detail: 'titles identical (weak/inconclusive)' });
   }
   if (norm(a.description) && norm(b.description) && norm(a.description) !== norm(b.description)) {
-    ev.push({ code: 'description-different', weight: 'supporting', detail: 'descriptions differ (compatible with translation)' });
+    ev.push({ code: 'description-different', weight: 'informational', detail: 'localized descriptions differ (compatible with translation; not proof)' });
   }
   const aCanon = canonicalPath(a.canonicalURL);
   const bCanon = canonicalPath(b.canonicalURL);
   if (aCanon && bCanon) {
-    const aTail = aCanon.split('/').pop();
-    const bTail = bCanon.split('/').pop();
-    if (aCanon !== bCanon) ev.push({ code: 'canonical-paths-different', weight: 'supporting', detail: `different canonical paths (${aCanon} vs ${bCanon})` });
-    if (aTail && bTail && aTail !== bTail) ev.push({ code: 'canonical-tail-different', weight: 'informational', detail: `canonical URL tails differ (${aTail} vs ${bTail}); source slugs may still match` });
+    ev.push({ code: 'canonical-paths-different', weight: 'informational', detail: `canonical paths differ (${aCanon} vs ${bCanon}); informational only` });
   }
   return ev;
 }
 
-function classify(records: TranslationSourceRecord[], evidence: TranslationEvidence[], localesPresent: string[], missingLocales: string[], hasConflicts: boolean): TranslationEvidenceStrength {
-  if (records.length < 2) {
-    return missingLocales.length > 0 ? 'missing' : 'independent';
-  }
-  if (hasConflicts) return 'conflicting';
+function classify(records: TranslationSourceRecord[], evidence: TranslationEvidence[], missingLocales: string[]): TranslationEvidenceStrength {
+  if (records.length < 2) return missingLocales.length > 0 ? 'missing' : 'independent';
+  const contradicting = evidence.filter((e) => e.weight === 'contradicting');
+  if (contradicting.length > 0) return 'conflicting';
   if (missingLocales.length > 0) return 'missing';
-  const supporting = evidence.filter((e) => e.weight === 'supporting').length;
-  const contradicting = evidence.filter((e) => e.weight === 'contradicting').length;
-  if (contradicting > 0) return 'conflicting';
-  // Strong requires multiple independent supporting signals beyond slug/filename alone.
-  if (supporting >= 3 && localesPresent.length >= 2) return 'strong';
-  if (supporting >= 1) return 'partial';
+
+  const supportingCodes = new Set(evidence.filter((e) => e.weight === 'supporting').map((e) => e.code));
+  const author = supportingCodes.has('author-match');
+  const pubDate = supportingCodes.has('pubDate-match');
+  const hero = supportingCodes.has('heroImage-match');
+  const structure = supportingCodes.has('content-structure');
+  const metadataCorroboration = [author, pubDate, hero].filter(Boolean).length;
+
+  // Strong: >=2 independent corroborating metadata signals, plus structural corroboration, no contradictions, no missing locales.
+  if (metadataCorroboration >= 2 && structure) return 'strong';
+  // Partial: some corroboration but insufficient for strong.
+  if (metadataCorroboration >= 1 || structure) return 'partial';
   return 'partial';
 }
 
@@ -258,7 +355,6 @@ export function buildTranslationResolution(posts: NormalizedPost[], stage3aCandi
   const sortedPosts = [...posts].sort((a, b) => (a.sourcePath + a.sourceId).localeCompare(b.sourcePath + b.sourceId));
   const byId = new Map(sortedPosts.map((p) => [p.sourceId, p]));
 
-  // Use Stage 3A candidate grouping as the initial (weak) signal, then enrich with evidence.
   const candidates: TranslationCandidateResolution[] = stage3aCandidates
     .map((cand) => {
       const sourceRecords = Object.values(cand.locales)
@@ -267,13 +363,11 @@ export function buildTranslationResolution(posts: NormalizedPost[], stage3aCandi
         .map(toSourceRecord)
         .sort((a, b) => (a.locale + a.sourcePath).localeCompare(b.locale + b.sourcePath));
 
-      // Detect same-locale duplicates from collisions (should not happen for resolved set).
       const localesPresent = [...new Set(sourceRecords.map((r) => r.locale))].sort();
       const missingLocales = ['en', 'es', 'ja'].filter((l) => !localesPresent.includes(l));
       const evidence: TranslationEvidence[] = [];
-      evidence.push({ code: 'grouping-seed-slug-tail', weight: 'weak', detail: `grouped by slug tail ${JSON.stringify(cand.key)} as weak seed only; not proof of equivalence` });
+      evidence.push({ code: 'grouping-seed-slug-tail', weight: 'informational', detail: `grouped by slug tail ${JSON.stringify(cand.key)} as weak seed only; not proof of equivalence` });
 
-      // Pairwise evidence.
       for (let i = 0; i < sourceRecords.length; i++) {
         for (let j = i + 1; j < sourceRecords.length; j++) {
           const pair = comparePair(sourceRecords[i], sourceRecords[j]);
@@ -297,10 +391,9 @@ export function buildTranslationResolution(posts: NormalizedPost[], stage3aCandi
         evidence.push({ code: 'missing-locales', weight: 'informational', detail: `missing locales: ${missingLocales.join(', ')}` });
       }
       if (localesPresent.length === 3) {
-        evidence.push({ code: 'all-locales-present', weight: 'supporting', detail: 'en/es/ja all present (supporting, not proof)' });
+        evidence.push({ code: 'all-locales-present', weight: 'informational', detail: 'en/es/ja all present (informational only; not proof)' });
       }
 
-      // Deterministic unique evidence
       const seen = new Set<string>();
       const uniqEvidence = evidence.filter((e) => {
         const k = `${e.code}|${e.weight}|${e.detail}`;
@@ -310,13 +403,15 @@ export function buildTranslationResolution(posts: NormalizedPost[], stage3aCandi
       }).sort((a, b) => (a.code + a.weight + a.detail).localeCompare(b.code + b.weight + b.detail));
 
       const hasConflicts = uniqEvidence.some((e) => e.weight === 'contradicting') || cand.collisions.length > 0;
-      const evidenceStrength = classify(sourceRecords, uniqEvidence, localesPresent, missingLocales, hasConflicts);
-      const unresolvedReasons: string[] = [];
-      unresolvedReasons.push('editorial verification required before linking');
-      unresolvedReasons.push('no real EmDash translationGroupId/content IDs available offline');
+      const evidenceStrength = classify(sourceRecords, uniqEvidence, missingLocales);
+      const unresolvedReasons: string[] = [
+        'editorial verification required before linking',
+        'no real EmDash translationGroupId/content IDs available offline',
+        'translationOf must not be auto-assigned',
+      ];
       if (missingLocales.length > 0) unresolvedReasons.push(`missing locales: ${missingLocales.join(', ')}`);
       if (hasConflicts) unresolvedReasons.push('contradicting evidence present');
-      unresolvedReasons.push('translationOf must not be auto-assigned');
+      if (evidenceStrength === 'strong') unresolvedReasons.push('strong candidate still requires human approval; structural similarity is not semantic proof');
 
       const proposedTranslationGroupKey = `candidate:${sha256(`translation|${cand.key}|${sourceRecords.map((r) => r.sourceId).join('|')}`).slice(0, 16)}`;
       const candidateId = `translation-candidate:${cand.key}`;
@@ -415,7 +510,6 @@ export function buildTranslationResolution(posts: NormalizedPost[], stage3aCandi
     })),
   };
 
-  // Diagnostics: keep explicit "candidates unverified" warning per candidate group? Existing system had no per-candidate diagnostics except collisions.
   const diagnostics: Diagnostic[] = [];
   for (const c of candidates) {
     for (const r of c.sourceRecords) {

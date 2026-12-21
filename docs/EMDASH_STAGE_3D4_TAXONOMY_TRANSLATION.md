@@ -7,7 +7,11 @@ Offline resolution layer for Stage 3A/3B/3C migration artifacts. No remote EmDas
 ## Source model (verified)
 
 - `src/content.config.ts` blog schema: `categories: z.array(z.string())`, `tags: z.array(z.string())` (labels, not slugs).
-- Real corpus (`src/content/blog/{en,es,ja}`): 66 posts, 3 category labels total (`Blog`, `Artículo`, `ブログ`), 100 unique tag labels across locales (70 en, 70 es, 75 ja; en/es label sets identical, ja mostly localized).
+- Real corpus (`src/content/blog/{en,es,ja}`): 66 posts.
+- Taxonomy references (from frontmatter arrays): 66 category refs + 264 tag refs = 330 total refs.
+- Globally distinct labels (NFC): 3 category labels (`Blog`, `Artículo`, `ブログ`), 132 tag labels.
+- Locale-scoped source identities (type+locale+label): 5 category identities + 215 tag identities = 220.
+- Counts above are generated from actual `taxonomy-inventory.json` output (not hardcoded).
 - Stage 3A normalized post fields used: `sourceId`, `sourcePath`, `locale`, `slug`, `title`, `description`, `authorRef`, `pubDate`, `editDate`, `categories`, `tags`, `seo.canonicalURL`, `heroImage`.
 
 ## EmDash 1.8.0 schema evidence (local package inspect)
@@ -54,16 +58,19 @@ Unicode NFKD → strip combining marks → lowercase → replace non-`[a-z0-9]` 
 
 ### Candidate model
 
-- Seed grouping: Stage 3A slug-tail key (weak signal only).
-- Evidence compared per pair: slug-tail match (weak), filename basename match (weak), authorRef match, pubDate match, heroImage match, title/description differences (translation-compatible), canonical path differences, missing locales, locale collisions/inconsistencies.
-- Classifications: `strong`, `partial`, `conflicting`, `missing`, `independent`.
+- Seed grouping: Stage 3A slug-tail key (weak signal only; never proof).
+- Strong corroborating metadata (supporting): shared author identity, shared publication date, shared hero image identity.
+- Content structure (corroborating, not semantic proof): normalized Portable Text block-type sequence similarity, heading count/levels, paragraph/list/image/code-block counts, text length.
+- Taxonomy (informational/context): category/tag overlap recorded; locale-specific labels preserved and not required to match.
+- Informational only (not corroboration): localized title/description differences, canonical path differences, filename/slug-tail matches.
+- Classification: `strong` requires >=2 independent corroborating metadata signals + structural corroboration, no contradictions, no missing locales; `partial` when corroboration is insufficient; `conflicting` on contradiction/material structural divergence; `missing` when locale variants missing; `independent` for ungrouped records.
 - `editorialStatus` always `pending`. `approved` always `false`. `translationGroupId` always `null`. `translationOfAssignments` all `null`.
 
 ### Restrictions enforced
 
 - No automatic `translationOf`.
 - No linking by filename/slug match alone.
-- No title-only equivalence.
+- No title/description/canonical-difference-only "strong" classification.
 - No fictional groups; no source edits.
 - Unreviewed candidates are never treated as approved.
 
@@ -84,8 +91,8 @@ Migration dry-run / import-plan dry-run emit:
 
 ## Diagnostics impact (real repo)
 
-- Taxonomy: 3 category terms + 100 tag terms resolved (103/103), 0 collisions, 0 unresolved. Import-plan taxonomy diagnostics reduced from 132 to 0.
-- Translation: 22 candidates analyzed (strong 22 by current evidence), 0 auto-approved, 0 `translationOf` assigned. Stage 3A adds 66 explicit `translation-candidate-unverified` warnings (one per localized record) so editorial review remains visible.
+- Taxonomy: 220 locale-scoped source identities resolved (5 category + 215 tag), 0 collisions, 0 unresolved. Globally distinct labels: 3 categories, 132 tags. Import-plan taxonomy diagnostics reduced from 132 to 0.
+- Translation (after review correction): 22 candidates analyzed; 21 strong, 1 conflicting (`devops-automation-strategies`: en/es structurally aligned, ja materially shorter/different structure), 0 partial, 0 missing, 0 independent. Before correction (over-counted informational signals): 22 strong. 0 auto-approved, 0 `translationOf` assigned. Stage 3A adds 66 explicit `translation-candidate-unverified` warnings (one per localized record) so editorial review remains visible.
 - Total unresolved import diagnostics: 825 before -> 693 after (taxonomy 132 resolved). Import-ready remains 0.
 
 ## Known limitations
