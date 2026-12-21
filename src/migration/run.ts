@@ -4,6 +4,8 @@ import { discoverSources } from './discover.js';
 import { normalizeDocument } from './normalize.js';
 import { buildManifest, buildReport, buildTranslationCandidates, collectMedia } from './analyze.js';
 import { buildMediaInventory, renderMediaInventoryReportMd } from './media.js';
+import { buildTaxonomyResolution, renderTaxonomyResolutionReportMd } from './taxonomy.js';
+import { buildTranslationResolution, renderTranslationResolutionReportMd } from './translation.js';
 import type {
   MigrationManifest,
   MigrationReport,
@@ -23,6 +25,8 @@ export interface RunResult {
   manifest: MigrationManifest;
   report: MigrationReport;
   mediaInventory: ReturnType<typeof buildMediaInventory>;
+  taxonomy: ReturnType<typeof buildTaxonomyResolution>;
+  translation: ReturnType<typeof buildTranslationResolution>;
   exitCode: number;
 }
 
@@ -51,6 +55,8 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
   const media = collectMedia(normalized, opts.rootDir);
   const mediaInventory = buildMediaInventory(media, opts.rootDir);
   const translationCandidates = buildTranslationCandidates(posts);
+  const taxonomy = buildTaxonomyResolution(posts);
+  const translation = buildTranslationResolution(posts, translationCandidates);
   // explicit collision diagnostics: never silent overwrite
   for (const cand of translationCandidates) {
     for (const c of cand.collisions) {
@@ -69,6 +75,11 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
         entry.blocked = true;
       }
     }
+  }
+  // Stage 3D-4: explicit unresolved translation candidate diagnostics (no auto-linking).
+  for (const d of translation.diagnostics) {
+    const entry = normalized.find((n) => n.normalized?.sourcePath === d.sourcePath);
+    if (entry) entry.diagnostics.push(d);
   }
   const manifest = buildManifest(normalized);
   const report = buildReport({
@@ -136,9 +147,60 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     stableStringify(mediaInventory.duplicateGroups) + '\n',
     'utf8',
   );
+  // Stage 3D-4 taxonomy/translation resolution artifacts (deterministic, offline).
+  await fs.writeFile(
+    path.join(opts.outDir, 'taxonomy-inventory.json'),
+    stableStringify(taxonomy.inventory) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'taxonomy-mapping.json'),
+    stableStringify(taxonomy.mappings) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'taxonomy-resolution-report.json'),
+    stableStringify(taxonomy.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'taxonomy-resolution-report.md'),
+    renderTaxonomyResolutionReportMd(taxonomy.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'taxonomy-collisions.json'),
+    stableStringify(taxonomy.collisions) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'translation-inventory.json'),
+    stableStringify(translation.inventory) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'translation-candidate-mapping.json'),
+    stableStringify(translation.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'translation-resolution-report.json'),
+    stableStringify(translation.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'translation-resolution-report.md'),
+    renderTranslationResolutionReportMd(translation.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'translation-editorial-review.json'),
+    stableStringify(translation.editorialReview) + '\n',
+    'utf8',
+  );
 
   const exitCode = report.totals.invalid > 0 || report.totals.blocked > 0 ? 1 : 0;
-  return { manifest, report, mediaInventory, exitCode };
+  return { manifest, report, mediaInventory, taxonomy, translation, exitCode };
 }
 
 function renderMarkdownReport(report: MigrationReport): string {
