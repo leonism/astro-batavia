@@ -13,6 +13,7 @@ import { stableStringify } from '../utils.js';
 import { buildImportPlan } from './adapter.js';
 import { buildMappingReport, renderMappingReportMd } from './mapping-report.js';
 import { renderBylineResolutionReportMd } from './byline.js';
+import { buildMediaInventory, renderMediaInventoryReportMd } from '../media.js';
 
 export interface ImportRunOptions {
   rootDir: string;
@@ -44,6 +45,7 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     .map((n) => n.normalized)
     .filter((n): n is NormalizedAuthor => n?.contentType === 'author');
   const media = collectMedia(normalized, opts.rootDir);
+  const mediaInventory = buildMediaInventory(media, opts.rootDir);
   const translationCandidates = buildTranslationCandidates(posts);
   // collision diagnostics mirrored like Stage 3A
   for (const cand of translationCandidates) {
@@ -73,12 +75,14 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     authors,
   });
 
-  const { plan, report, byline } = buildImportPlan({
+  const { plan, report, byline, mediaImpact } = buildImportPlan({
     manifest: manifest2,
     posts,
     authors,
     reportTranslationCandidatesCount: translationCandidates.length,
+    mediaInventory: mediaInventory.inventory,
   });
+  mediaInventory.report.importPlanImpact = mediaImpact;
 
   await fs.mkdir(opts.outDir, { recursive: true });
   await fs.writeFile(
@@ -101,6 +105,7 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     importReport: report,
     importPlan: plan,
     stage3aReport: stage3a,
+    mediaInventory: mediaInventory.inventory,
   });
   await fs.writeFile(
     path.join(opts.outDir, 'mapping-report.json'),
@@ -127,6 +132,31 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     renderBylineResolutionReportMd(byline.report) + '\n',
     'utf8',
   );
+  await fs.writeFile(
+    path.join(opts.outDir, 'media-inventory.json'),
+    stableStringify(mediaInventory.inventory) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'media-inventory-report.json'),
+    stableStringify(mediaInventory.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'media-inventory-report.md'),
+    renderMediaInventoryReportMd(mediaInventory.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'media-upload-manifest.json'),
+    stableStringify(mediaInventory.uploadManifest) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'media-duplicate-groups.json'),
+    stableStringify(mediaInventory.duplicateGroups) + '\n',
+    'utf8',
+  );
 
   return {
     plan,
@@ -134,6 +164,7 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     stage3a,
     mappingReport,
     byline,
+    mediaInventory,
     exitCode: report.diagnostics.some((d) => d.severity === 'error') ? 1 : 0,
   };
 }

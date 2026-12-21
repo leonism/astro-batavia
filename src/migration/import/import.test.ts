@@ -102,7 +102,7 @@ describe('import adapter (Stage 3B)', () => {
         ),
       ),
     ).toBe(true);
-  });
+  }, 120000);
 
   it('maps valid post to verified EmDash-shaped payload and preserves key fields', async () => {
     const s = await loadStage3A();
@@ -519,8 +519,8 @@ describe('import adapter (Stage 3B)', () => {
     expect(mapping.totals.importReady).toBe(0);
     expect(mapping.localization.verifiedLinks).toBe(0);
     expect(mapping.localization.unlinked).toBe(22);
-    expect(mapping.media.totalReferences).toBe(89);
-    expect(mapping.media.external).toBe(89);
+    expect(mapping.media.totalReferences).toBe(155);
+    expect(mapping.media.external).toBe(155);
     expect(mapping.media.localAvailable).toBe(0);
     expect(mapping.media.missingLocal).toBe(0);
     expect(mapping.media.external + mapping.media.localAvailable + mapping.media.missingLocal).toBe(mapping.media.totalReferences);

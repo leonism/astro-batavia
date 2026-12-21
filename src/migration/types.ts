@@ -184,6 +184,15 @@ export interface MediaReference {
   /** file extension when detectable. */
   mediaType?: string;
   requiresManualReview: boolean;
+  /** Preserved source attribution/caption metadata. Never inferred. */
+  caption?: string;
+  creditText?: string;
+  copyrightNotice?: string;
+  creator?: string;
+  license?: string;
+  acquireLicensePage?: string;
+  /** Declared media type when the source states one (none in the current schema). */
+  declaredType?: string;
 }
 
 export interface TranslationLocaleEntry {

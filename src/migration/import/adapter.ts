@@ -13,6 +13,11 @@ import {
   type ImportPlanDiagnosticImpact,
   type PostBylineReference,
 } from './byline.js';
+import type {
+  MediaImportPlanImpact,
+  MediaInventory,
+  MediaInventoryEntry,
+} from '../media.js';
 
 const ADAPTER = 'emdash-stage-3b/v1' as const;
 const TARGET = {
@@ -30,10 +35,12 @@ export function buildImportPlan(input: {
   posts: NormalizedPost[];
   authors: NormalizedAuthor[];
   reportTranslationCandidatesCount: number;
+  mediaInventory?: MediaInventory;
 }): {
   plan: ImportPlan;
   report: ImportReport;
   byline: ReturnType<typeof buildBylineResolution>;
+  mediaImpact: MediaImportPlanImpact | null;
 } {
   const diagnostics: Diagnostic[] = [];
   const records: PlannedRecord[] = [];
@@ -41,6 +48,12 @@ export function buildImportPlan(input: {
   const authorsById = new Map(input.authors.map((a) => [a.sourceId, a]));
   const byline = buildBylineResolution({ posts: input.posts, authors: input.authors });
   const bylineRefByPostId = new Map(byline.report.postReferences.map((r) => [r.sourceId, r]));
+  const mediaByRef = new Map<string, MediaInventoryEntry>();
+  for (const entry of input.mediaInventory?.entries ?? []) {
+    mediaByRef.set(`${entry.sourcePath}|${entry.field}|${entry.value}`, entry);
+  }
+  const mediaFor = (sourcePath: string, field: string, value?: string) =>
+    value === undefined ? undefined : mediaByRef.get(`${sourcePath}|${field}|${value}`);
 
   for (const entry of input.manifest.entries) {
     const base = {
@@ -92,6 +105,7 @@ export function buildImportPlan(input: {
           idempotency,
           diagnostics,
           bylineRefByPostId.get(post.sourceId),
+          mediaFor,
         ),
       );
       continue;
@@ -114,7 +128,9 @@ export function buildImportPlan(input: {
         );
         continue;
       }
-      records.push(adaptAuthor(author, entry.sourceHash, idempotency, diagnostics));
+      records.push(
+        adaptAuthor(author, entry.sourceHash, idempotency, diagnostics, mediaFor),
+      );
       continue;
     }
 
@@ -224,8 +240,9 @@ export function buildImportPlan(input: {
 
   const bylineImpact = buildBylineImpact(input.posts, records, byline.report.postReferences);
   byline.report.importPlanImpact = bylineImpact;
+  const mediaImpact = buildMediaImpact(records, input.mediaInventory);
 
-  return { plan, report, byline };
+  return { plan, report, byline, mediaImpact };
 }
 
 const AUTHOR_DIAGNOSTIC_CONSTRUCTS = new Set([
@@ -282,12 +299,55 @@ function buildBylineImpact(
   };
 }
 
+const MEDIA_DIAGNOSTIC_CONSTRUCTS = new Set([
+  'heroImage',
+  'heroImageAlt',
+  'authorImage',
+  'avatar',
+  'byline-avatar-media',
+]);
+
+function buildMediaImpact(
+  records: PlannedRecord[],
+  inventory?: MediaInventory,
+): MediaImportPlanImpact | null {
+  if (!inventory) return null;
+  const mediaDiagnostics = records.reduce(
+    (n, r) => n + r.unresolved.filter((d) => MEDIA_DIAGNOSTIC_CONSTRUCTS.has(d.construct)).length,
+    0,
+  );
+  const totalUnresolved = records.reduce((n, r) => n + r.unresolved.length, 0);
+  const eligibleReady = records.filter(
+    (r) => r.eligibility === 'eligible' && r.unresolved.length === 0,
+  ).length;
+  // Inventory evidence enriches diagnostics but cannot assign media IDs offline.
+  return {
+    mediaReferences: inventory.totals.totalReferences,
+    mediaDiagnosticsBefore: mediaDiagnostics,
+    mediaDiagnosticsAfter: mediaDiagnostics,
+    mediaDiagnosticsResolved: 0,
+    totalUnresolvedDiagnosticsBefore: totalUnresolved,
+    totalUnresolvedDiagnosticsAfter: totalUnresolved,
+    eligibleReadyBefore: eligibleReady,
+    eligibleReadyAfter: eligibleReady,
+    uploadReady: inventory.totals.uploadReady,
+    requiresControlledRetrieval: inventory.totals.requiresControlledRetrieval,
+    importReadyAfter: 0,
+  };
+}
+
+function mediaEvidence(entry?: MediaInventoryEntry): string {
+  if (!entry) return '';
+  return ` Inventory: classification=${entry.classification}; sha256=${entry.sha256 ?? 'n/a'}; r2Key=${entry.proposedR2Key ?? 'none'}; uploadReady=${entry.uploadReady}; emdashMediaId=unassigned.`;
+}
+
 function adaptPost(
   post: NormalizedPost,
   sourceHash: string,
   idempotency: PlannedRecord['idempotency'],
   diagnostics: Diagnostic[],
   bylineRef?: PostBylineReference,
+  mediaFor?: (sourcePath: string, field: string, value?: string) => MediaInventoryEntry | undefined,
 ): PlannedRecord {
   const unresolved: Diagnostic[] = [];
   if (post.intermediateNodes.length > 0) {
@@ -336,7 +396,7 @@ function adaptPost(
         post.slug,
         'heroImage',
         'warning',
-        `heroImage \"${post.heroImage}\" preserved as media reference; not uploaded/mapped to EmDash media ID.`,
+        `heroImage \"${post.heroImage}\" preserved as media reference; not uploaded/mapped to EmDash media ID.${mediaEvidence(mediaFor?.(post.sourcePath, 'heroImage', post.heroImage))}`,
         'Upload to R2/EmDash media in later stage, then map image field.',
       ),
     );
@@ -390,7 +450,11 @@ function adaptPost(
           post.slug,
           f,
           'warning',
-          `Field \"${f}\" preserved but no verified EmDash posts-field mapping in default schema.`,
+          `Field \"${f}\" preserved but no verified EmDash posts-field mapping in default schema.${
+            f === 'authorImage'
+              ? mediaEvidence(mediaFor?.(post.sourcePath, 'authorImage', String(v)))
+              : ''
+          }`,
           'Map via custom field/byline/seo only after schema verification.',
         ),
       );
@@ -549,6 +613,7 @@ function adaptAuthor(
   sourceHash: string,
   idempotency: PlannedRecord['idempotency'],
   diagnostics: Diagnostic[],
+  mediaFor?: (sourcePath: string, field: string, value?: string) => MediaInventoryEntry | undefined,
 ): PlannedRecord {
   const unresolved: Diagnostic[] = [];
   if (author.bioIntermediateNodes.length > 0 || author.bodyIntermediateNodes.length > 0) {
@@ -572,7 +637,8 @@ function adaptAuthor(
         author.slug,
         'avatar',
         'warning',
-        'Avatar preserved but no media upload/byline avatarMediaId mapping performed.',
+        'Avatar preserved but no media upload/byline avatarMediaId mapping performed.' +
+          mediaEvidence(mediaFor?.(author.sourcePath, 'avatar', author.avatar)),
         'Upload media and map byline avatarMediaId in later stage.',
       ),
     );
