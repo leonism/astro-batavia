@@ -316,6 +316,70 @@ describe('Stage 3D-4 translation resolution', () => {
     expect(c.approved).toBe(false);
   });
 
+  it('does not pool metadata matches across different locale pairs for strong classification', () => {
+    // Each pair gets only 1 metadata match (en-es author, es-ja pubDate, en-ja hero). Structure identical. No contradictions.
+    const safe = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: undefined, heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/en/same.mdx' }),
+      post({ locale: 'es', slug: 'es/blog/same', title: 'B', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: undefined, sourcePath: 'src/content/blog/es/same.mdx' }),
+      post({ locale: 'ja', slug: 'ja/blog/same', title: 'C', authorRef: undefined, pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/ja/same.mdx' }),
+    ];
+    // en-es: author match, pubDate missing, hero missing => 1 metadata. en-ja: pubDate missing/undefined? en has no pubDate, ja has pubDate => missing. author missing on ja => missing. hero missing => missing. es-ja: pubDate match, hero missing on es => missing, author missing on ja => missing.
+    const r = buildTranslationResolution(safe, buildTranslationCandidates(safe));
+    const c = r.report.candidates[0];
+    expect(c.classification).toBe('partial');
+    expect(c.hasConflicts).toBe(false);
+  });
+
+  it('requires every relevant pair to have sufficient corroboration for strong', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/en/same.mdx' }),
+      post({ locale: 'es', slug: 'es/blog/same', title: 'B', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/es/same.mdx' }),
+      post({ locale: 'ja', slug: 'ja/blog/same', title: 'C', authorRef: 'Alex', pubDate: undefined, heroImage: undefined, sourcePath: 'src/content/blog/ja/same.mdx' }),
+    ];
+    const r = buildTranslationResolution(posts, buildTranslationCandidates(posts));
+    const c = r.report.candidates[0];
+    // en-es strong pair, but en-ja/es-ja insufficient metadata => whole candidate not strong.
+    expect(c.classification).toBe('partial');
+    expect(c.hasConflicts).toBe(false);
+  });
+
+  it('can be strong when every relevant pair has >=2 metadata matches and structural corroboration', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/en/same.mdx' }),
+      post({ locale: 'es', slug: 'es/blog/same', title: 'B', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/es/same.mdx' }),
+      post({ locale: 'ja', slug: 'ja/blog/same', title: 'C', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/ja/same.mdx' }),
+    ];
+    const r = buildTranslationResolution(posts, buildTranslationCandidates(posts));
+    const c = r.report.candidates[0];
+    expect(c.classification).toBe('strong');
+  });
+
+  it('treats text-length divergence as informational only (not a contradiction)', () => {
+    const longText = 'Long paragraph '.repeat(80);
+    const posts = [
+      post({
+        locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg',
+        sourcePath: 'src/content/blog/en/same.mdx',
+        verifiedPortableText: [{ _type: 'block', _key: '1', style: 'normal', children: [{ _type: 'span', _key: 's1', text: longText, marks: [] }], markDefs: [] }] as any,
+      }),
+      post({
+        locale: 'es', slug: 'es/blog/same', title: 'B', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg',
+        sourcePath: 'src/content/blog/es/same.mdx',
+        verifiedPortableText: [{ _type: 'block', _key: '1', style: 'normal', children: [{ _type: 'span', _key: 's1', text: 'Short', marks: [] }], markDefs: [] }] as any,
+      }),
+      post({
+        locale: 'ja', slug: 'ja/blog/same', title: 'C', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg',
+        sourcePath: 'src/content/blog/ja/same.mdx',
+        verifiedPortableText: [{ _type: 'block', _key: '1', style: 'normal', children: [{ _type: 'span', _key: 's1', text: 'Short', marks: [] }], markDefs: [] }] as any,
+      }),
+    ];
+    const r = buildTranslationResolution(posts, buildTranslationCandidates(posts));
+    const c = r.report.candidates[0];
+    expect(c.evidence.some((e) => e.code === 'text-length-ratio' && e.weight === 'informational')).toBe(true);
+    expect(c.hasConflicts).toBe(false);
+    expect(c.classification).toBe('strong'); // structure/counts/headings still align; length is informational only
+  });
+
   it('keeps locale-specific category/tag labels without requiring equality', () => {
     const posts = [
       post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', categories: ['Blog'], tags: ['AI'], sourcePath: 'src/content/blog/en/same.mdx' }),

@@ -60,10 +60,10 @@ Unicode NFKD → strip combining marks → lowercase → replace non-`[a-z0-9]` 
 
 - Seed grouping: Stage 3A slug-tail key (weak signal only; never proof).
 - Strong corroborating metadata (supporting): shared author identity, shared publication date, shared hero image identity.
-- Content structure (corroborating, not semantic proof): normalized Portable Text block-type sequence similarity, heading count/levels, paragraph/list/image/code-block counts, text length.
+- Content structure (corroborating, not semantic proof): normalized Portable Text block-type sequence similarity, heading count/levels, paragraph/list/image/code-block counts. `textLength` ratio is recorded as informational only.
 - Taxonomy (informational/context): category/tag overlap recorded; locale-specific labels preserved and not required to match.
 - Informational only (not corroboration): localized title/description differences, canonical path differences, filename/slug-tail matches.
-- Classification: `strong` requires >=2 independent corroborating metadata signals + structural corroboration, no contradictions, no missing locales; `partial` when corroboration is insufficient; `conflicting` on contradiction/material structural divergence; `missing` when locale variants missing; `independent` for ungrouped records.
+- Classification (pair-level, then aggregated): each relevant locale pair is evaluated independently. A complete 3-locale candidate is `strong` only when every relevant pair has >=2 independent corroborating metadata matches and structural corroboration, with no contradictions and no missing locales. Metadata matches are not pooled across different pairs. `partial` when corroboration is insufficient; `conflicting` on contradiction/material structural divergence; `missing` when locale variants missing; `independent` for ungrouped records.
 - `editorialStatus` always `pending`. `approved` always `false`. `translationGroupId` always `null`. `translationOfAssignments` all `null`.
 
 ### Restrictions enforced
@@ -92,7 +92,7 @@ Migration dry-run / import-plan dry-run emit:
 ## Diagnostics impact (real repo)
 
 - Taxonomy: 220 locale-scoped source identities resolved (5 category + 215 tag), 0 collisions, 0 unresolved. Globally distinct labels: 3 categories, 132 tags. Import-plan taxonomy diagnostics reduced from 132 to 0.
-- Translation (after review correction): 22 candidates analyzed; 21 strong, 1 conflicting (`devops-automation-strategies`: en/es structurally aligned, ja materially shorter/different structure), 0 partial, 0 missing, 0 independent. Before correction (over-counted informational signals): 22 strong. 0 auto-approved, 0 `translationOf` assigned. Stage 3A adds 66 explicit `translation-candidate-unverified` warnings (one per localized record) so editorial review remains visible.
+- Translation (after pair-level review correction): 22 candidates analyzed; 18 strong, 3 partial (`cloud-computing-evolution`, `data-science-python`, `low-code-development-platforms`), 1 conflicting (`devops-automation-strategies`: en/es structurally aligned, ja materially shorter/divergent structure), 0 missing, 0 independent. Before pair-level correction: 21 strong, 1 conflicting. Before original correction (over-counted informational signals): 22 strong. 0 auto-approved, 0 `translationOf` assigned. Stage 3A adds 66 explicit `translation-candidate-unverified` warnings (one per localized record) so editorial review remains visible.
 - Total unresolved import diagnostics: 825 before -> 693 after (taxonomy 132 resolved). Import-ready remains 0.
 
 ## Known limitations

@@ -155,11 +155,11 @@ export const TRANSLATION_SCHEMA_EVIDENCE = [
 const TRANSLATION_METHOD = [
   'Seed grouping by normalized slug tail is a weak initial signal only; never proof of equivalence.',
   'Strong corroborating metadata (supporting): shared author identity, shared publication date, shared hero image identity.',
-  'Content structure (supporting, corroboration only): compare normalized Portable Text block-type sequences, heading counts/levels, paragraph/list/image/code-block counts, and text length. Structural similarity is not semantic translation verification.',
+  'Content structure (supporting, corroboration only): normalized Portable Text block-type sequence similarity, heading counts/levels, paragraph/list/image/code-block counts. textLength is recorded as informational only (not a contradiction by itself). Structural similarity is not semantic translation verification.',
   'Taxonomy (informational/supporting context): compare category/tag relationships while preserving locale-specific labels; translated labels are not required to be identical.',
-  'Informational only (never counted as corroboration): different localized titles/descriptions/canonical paths/slugs, matching filenames or slug tails, locale coverage.',
-  'Conflicting: contradictory author/date/hero image, or materially different content structure.',
-  'Classification: strong requires >=2 independent corroborating metadata signals AND no contradictory evidence AND no missing locales; partial when corroboration is insufficient; conflicting on contradiction; missing when locale variants are missing; independent for ungrouped single records.',
+  'Informational only (never counted as corroboration): localized title/description differences, canonical path differences, filename/slug-tail matches, locale coverage, textLength ratio.',
+  'Conflicting: contradictory author/date/hero image, or materially different content structure on any relevant pair.',
+  'Classification is per locale pair, then aggregated: a complete 3-locale candidate is strong only when every relevant locale pair has >=2 independent corroborating metadata matches and structural corroboration, with no contradictions and no missing locales. Metadata matches from different pairs are not combined. Otherwise partial (or missing/conflicting as applicable).',
   'Never auto-approve. editorialStatus is always pending; translationGroupId and translationOfAssignments are always null.',
 ];
 
@@ -296,10 +296,14 @@ function comparePair(a: TranslationSourceRecord, b: TranslationSourceRecord): Tr
   ev.push({
     code: 'content-structure',
     weight: sim >= 0.8 && sameHeadings ? 'supporting' : sim >= 0.5 ? 'weak' : 'contradicting',
-    detail: `block-sequence similarity=${sim.toFixed(2)}; headings=${a.structure.headingCount}/${b.structure.headingCount} levels=${JSON.stringify(a.structure.headingLevels)}/${JSON.stringify(b.structure.headingLevels)}; paragraphs=${a.structure.paragraphCount}/${b.structure.paragraphCount}; lists=${a.structure.listCount}/${b.structure.listCount}; images=${a.structure.imageCount}/${b.structure.imageCount}; code=${a.structure.codeBlockCount}/${b.structure.codeBlockCount}; textLength=${a.structure.textLength}/${b.structure.textLength} (structural corroboration only, not semantic proof)`,
+    detail: `block-sequence similarity=${sim.toFixed(2)}; headings=${a.structure.headingCount}/${b.structure.headingCount} levels=${JSON.stringify(a.structure.headingLevels)}/${JSON.stringify(b.structure.headingLevels)}; paragraphs=${a.structure.paragraphCount}/${b.structure.paragraphCount}; lists=${a.structure.listCount}/${b.structure.listCount}; images=${a.structure.imageCount}/${b.structure.imageCount}; code=${a.structure.codeBlockCount}/${b.structure.codeBlockCount}; textLength=${a.structure.textLength}/${b.structure.textLength} (textLength informational only; structural corroboration/divergence based on block sequence, headings, and component counts)`,
   });
   if (countsClose) ev.push({ code: 'content-counts-aligned', weight: 'supporting', detail: 'paragraph/list/image/code-block counts align' });
   else ev.push({ code: 'content-counts-different', weight: 'weak', detail: 'paragraph/list/image/code-block counts differ' });
+  const maxLen = Math.max(a.structure.textLength, b.structure.textLength);
+  const minLen = Math.min(a.structure.textLength, b.structure.textLength);
+  const lenRatio = maxLen === 0 ? 1 : minLen / maxLen;
+  ev.push({ code: 'text-length-ratio', weight: 'informational', detail: `text-length ratio=${lenRatio.toFixed(2)} (informational only; not used as structural contradiction)` });
 
   // Taxonomy (locale-specific labels preserved; not required to match).
   const catsA = new Set(a.categoryLabels.map(norm));
@@ -331,26 +335,41 @@ function comparePair(a: TranslationSourceRecord, b: TranslationSourceRecord): Tr
   return ev;
 }
 
-function classify(records: TranslationSourceRecord[], evidence: TranslationEvidence[], missingLocales: string[]): TranslationEvidenceStrength {
-  if (records.length < 2) return missingLocales.length > 0 ? 'missing' : 'independent';
-  const contradicting = evidence.filter((e) => e.weight === 'contradicting');
-  if (contradicting.length > 0) return 'conflicting';
-  if (missingLocales.length > 0) return 'missing';
 
-  const supportingCodes = new Set(evidence.filter((e) => e.weight === 'supporting').map((e) => e.code));
-  const author = supportingCodes.has('author-match');
-  const pubDate = supportingCodes.has('pubDate-match');
-  const hero = supportingCodes.has('heroImage-match');
-  const structure = supportingCodes.has('content-structure');
-  const metadataCorroboration = [author, pubDate, hero].filter(Boolean).length;
+type PairSummary = {
+  pair: string;
+  supportingMetadata: Set<string>;
+  hasContradiction: boolean;
+  hasStructuralSupport: boolean;
+};
 
-  // Strong: >=2 independent corroborating metadata signals, plus structural corroboration, no contradictions, no missing locales.
-  if (metadataCorroboration >= 2 && structure) return 'strong';
-  // Partial: some corroboration but insufficient for strong.
-  if (metadataCorroboration >= 1 || structure) return 'partial';
-  return 'partial';
+function summarizePair(a: TranslationSourceRecord, b: TranslationSourceRecord, evidence: TranslationEvidence[]): PairSummary {
+  const pair = `${a.locale}<->${b.locale}`;
+  const pairEvidence = evidence.filter((e) => e.detail.startsWith(`${pair}: `));
+  const supportingMetadata = new Set<string>();
+  for (const e of pairEvidence) {
+    if (e.weight !== 'supporting') continue;
+    if (e.code === 'author-match') supportingMetadata.add('author');
+    if (e.code === 'pubDate-match') supportingMetadata.add('pubDate');
+    if (e.code === 'heroImage-match') supportingMetadata.add('heroImage');
+  }
+  const hasContradiction = pairEvidence.some((e) => e.weight === 'contradicting');
+  const hasStructuralSupport = pairEvidence.some((e) => e.code === 'content-structure' && e.weight === 'supporting');
+  return { pair, supportingMetadata, hasContradiction, hasStructuralSupport };
 }
 
+function classifyFromPairs(records: TranslationSourceRecord[], pairSummaries: PairSummary[], missingLocales: string[]): TranslationEvidenceStrength {
+  if (records.length < 2) return missingLocales.length > 0 ? 'missing' : 'independent';
+  if (pairSummaries.some((p) => p.hasContradiction)) return 'conflicting';
+  if (missingLocales.length > 0) return 'missing';
+
+  // Every relevant locale pair must independently show >=2 corroborating metadata signals and structural corroboration.
+  const allPairsStrong = pairSummaries.length > 0 && pairSummaries.every((p) => p.supportingMetadata.size >= 2 && p.hasStructuralSupport);
+  if (allPairsStrong) return 'strong';
+  const anyCorroboration = pairSummaries.some((p) => p.supportingMetadata.size >= 1 || p.hasStructuralSupport);
+  if (anyCorroboration) return 'partial';
+  return 'partial';
+}
 export function buildTranslationResolution(posts: NormalizedPost[], stage3aCandidates: TranslationCandidate[]): TranslationResolutionResult {
   const sortedPosts = [...posts].sort((a, b) => (a.sourcePath + a.sourceId).localeCompare(b.sourcePath + b.sourceId));
   const byId = new Map(sortedPosts.map((p) => [p.sourceId, p]));
@@ -368,12 +387,15 @@ export function buildTranslationResolution(posts: NormalizedPost[], stage3aCandi
       const evidence: TranslationEvidence[] = [];
       evidence.push({ code: 'grouping-seed-slug-tail', weight: 'informational', detail: `grouped by slug tail ${JSON.stringify(cand.key)} as weak seed only; not proof of equivalence` });
 
+      const pairSummaries: PairSummary[] = [];
       for (let i = 0; i < sourceRecords.length; i++) {
         for (let j = i + 1; j < sourceRecords.length; j++) {
-          const pair = comparePair(sourceRecords[i], sourceRecords[j]);
-          for (const e of pair) {
-            evidence.push({ ...e, detail: `${sourceRecords[i].locale}<->${sourceRecords[j].locale}: ${e.detail}` });
-          }
+          const pairEvidence = comparePair(sourceRecords[i], sourceRecords[j]).map((e) => ({
+            ...e,
+            detail: `${sourceRecords[i].locale}<->${sourceRecords[j].locale}: ${e.detail}`,
+          }));
+          evidence.push(...pairEvidence);
+          pairSummaries.push(summarizePair(sourceRecords[i], sourceRecords[j], evidence));
         }
       }
 
@@ -403,7 +425,14 @@ export function buildTranslationResolution(posts: NormalizedPost[], stage3aCandi
       }).sort((a, b) => (a.code + a.weight + a.detail).localeCompare(b.code + b.weight + b.detail));
 
       const hasConflicts = uniqEvidence.some((e) => e.weight === 'contradicting') || cand.collisions.length > 0;
-      const evidenceStrength = classify(sourceRecords, uniqEvidence, missingLocales);
+      // Re-summarize from unique evidence (deterministic) for classification.
+      const finalPairSummaries: PairSummary[] = [];
+      for (let i = 0; i < sourceRecords.length; i++) {
+        for (let j = i + 1; j < sourceRecords.length; j++) {
+          finalPairSummaries.push(summarizePair(sourceRecords[i], sourceRecords[j], uniqEvidence));
+        }
+      }
+      const evidenceStrength = classifyFromPairs(sourceRecords, finalPairSummaries, missingLocales);
       const unresolvedReasons: string[] = [
         'editorial verification required before linking',
         'no real EmDash translationGroupId/content IDs available offline',
