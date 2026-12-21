@@ -44,6 +44,11 @@ Stage 3D-3 media inventory / duplicate analysis / R2 upload manifest (offline, n
 - [`EMDASH_STAGE_3D4_TAXONOMY_TRANSLATION.md`](./EMDASH_STAGE_3D4_TAXONOMY_TRANSLATION.md) — taxonomy inventory/mapping, slug/collision rules, EmDash 1.8.0 term/translation schema evidence, translation candidate evidence model, editorial review gate, diagnostics before/after.
 - Dry-runs also emit `media-inventory.json`, `media-inventory-report.json`, `media-inventory-report.md`, `media-upload-manifest.json`, and `media-duplicate-groups.json` in the output dir.
 
+Stage 3E-1 migration readiness / exception registry (offline, no remote writes):
+
+- [`EMDASH_STAGE_3E1_MIGRATION_READINESS.md`](./EMDASH_STAGE_3E1_MIGRATION_READINESS.md) — readiness model, severity rules, exception schema/IDs, dependency order, validation evidence.
+- Dry-runs also emit `migration-readiness.json`, `migration-readiness-report.json`, `migration-readiness-report.md`, `migration-exceptions.json`, and `migration-exceptions-report.md` in the output dir.
+
 ## Directory Structure
 
 - **`src/services/`**: Core business logic/data access (e.g., `BlogService.ts`, `SEOService.ts`, `SchemaService.ts`).

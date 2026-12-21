@@ -6,6 +6,12 @@ import { buildManifest, buildReport, buildTranslationCandidates, collectMedia } 
 import { buildMediaInventory, renderMediaInventoryReportMd } from './media.js';
 import { buildTaxonomyResolution, renderTaxonomyResolutionReportMd } from './taxonomy.js';
 import { buildTranslationResolution, renderTranslationResolutionReportMd } from './translation.js';
+import { buildImportPlan } from './import/adapter.js';
+import {
+  buildMigrationReadiness,
+  renderMigrationExceptionsReportMd,
+  renderMigrationReadinessReportMd,
+} from './readiness.js';
 import type {
   MigrationManifest,
   MigrationReport,
@@ -27,6 +33,7 @@ export interface RunResult {
   mediaInventory: ReturnType<typeof buildMediaInventory>;
   taxonomy: ReturnType<typeof buildTaxonomyResolution>;
   translation: ReturnType<typeof buildTranslationResolution>;
+  readiness: ReturnType<typeof buildMigrationReadiness>;
   exitCode: number;
 }
 
@@ -199,8 +206,57 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     'utf8',
   );
 
+  // Stage 3E-1 readiness gate + exception registry (offline, deterministic).
+  const {
+    plan,
+    report: importReport,
+    byline,
+    mediaImpact,
+  } = buildImportPlan({
+    manifest,
+    posts,
+    authors,
+    reportTranslationCandidatesCount: translationCandidates.length,
+    mediaInventory: mediaInventory.inventory,
+    taxonomy,
+  });
+  mediaInventory.report.importPlanImpact = mediaImpact;
+  const readiness = buildMigrationReadiness({
+    importPlan: plan,
+    importReport,
+    byline: byline.report,
+    taxonomy: taxonomy.report,
+    translation: translation.report,
+    media: mediaInventory.report,
+  });
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-readiness.json'),
+    stableStringify(readiness.report.records) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-readiness-report.json'),
+    stableStringify(readiness.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-readiness-report.md'),
+    renderMigrationReadinessReportMd(readiness.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-exceptions.json'),
+    stableStringify(readiness.registry) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-exceptions-report.md'),
+    renderMigrationExceptionsReportMd(readiness.registry) + '\n',
+    'utf8',
+  );
+
   const exitCode = report.totals.invalid > 0 || report.totals.blocked > 0 ? 1 : 0;
-  return { manifest, report, mediaInventory, taxonomy, translation, exitCode };
+  return { manifest, report, mediaInventory, taxonomy, translation, readiness, exitCode };
 }
 
 function renderMarkdownReport(report: MigrationReport): string {

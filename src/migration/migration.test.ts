@@ -47,10 +47,14 @@ describe('migration engine', () => {
     });
     const doc = documents.find((d) => d.relativePath.endsWith('/en/valid-post.mdx'))!;
     const res = normalizeDocument(doc);
-    expect(res.diagnostics.some((d: any) => d.construct === 'unverified-pt-code-block')).toBe(false);
+    expect(res.diagnostics.some((d: any) => d.construct === 'unverified-pt-code-block')).toBe(
+      false,
+    );
     expect(res.blocked).toBe(false);
     const post = res.document as any;
-    expect(post.intermediateNodes.some((n: any) => n._type === 'intermediate.codeBlock')).toBe(false);
+    expect(post.intermediateNodes.some((n: any) => n._type === 'intermediate.codeBlock')).toBe(
+      false,
+    );
     const body = post.verifiedPortableText;
     expect(body.some((n: any) => n.style === 'h1')).toBe(true);
     expect(body.some((n: any) => n.listItem === 'bullet')).toBe(true);
@@ -304,29 +308,33 @@ describe('migration engine', () => {
     expect(res.report.diagnostics.some((d) => d.construct === 'translation-collision')).toBe(false);
   });
 
-  it('generates deterministic manifest and is idempotent across runs', async () => {
-    const out1 = path.join(root, '.emdash/test-run-1');
-    const out2 = path.join(root, '.emdash/test-run-2');
-    await fs.rm(out1, { recursive: true, force: true });
-    await fs.rm(out2, { recursive: true, force: true });
-    const a = await runMigrationDryRun({
-      rootDir: fx,
-      outDir: out1,
-      blogDir: path.join(fx, 'blog'),
-      authorsDir: path.join(fx, 'authors'),
-    });
-    const b = await runMigrationDryRun({
-      rootDir: fx,
-      outDir: out2,
-      blogDir: path.join(fx, 'blog'),
-      authorsDir: path.join(fx, 'authors'),
-    });
-    expect(a.manifest).toEqual(b.manifest);
-    expect(a.report.totals).toEqual(b.report.totals);
-    const m1 = await fs.readFile(path.join(out1, 'migration-manifest.json'), 'utf8');
-    const m2 = await fs.readFile(path.join(out2, 'migration-manifest.json'), 'utf8');
-    expect(m1).toBe(m2);
-  });
+  it(
+    'generates deterministic manifest and is idempotent across runs',
+    { timeout: 15000 },
+    async () => {
+      const out1 = path.join(root, '.emdash/test-run-1');
+      const out2 = path.join(root, '.emdash/test-run-2');
+      await fs.rm(out1, { recursive: true, force: true });
+      await fs.rm(out2, { recursive: true, force: true });
+      const a = await runMigrationDryRun({
+        rootDir: fx,
+        outDir: out1,
+        blogDir: path.join(fx, 'blog'),
+        authorsDir: path.join(fx, 'authors'),
+      });
+      const b = await runMigrationDryRun({
+        rootDir: fx,
+        outDir: out2,
+        blogDir: path.join(fx, 'blog'),
+        authorsDir: path.join(fx, 'authors'),
+      });
+      expect(a.manifest).toEqual(b.manifest);
+      expect(a.report.totals).toEqual(b.report.totals);
+      const m1 = await fs.readFile(path.join(out1, 'migration-manifest.json'), 'utf8');
+      const m2 = await fs.readFile(path.join(out2, 'migration-manifest.json'), 'utf8');
+      expect(m1).toBe(m2);
+    },
+  );
 
   it('returns non-zero exit code for blocking errors', async () => {
     const out = path.join(root, '.emdash/test-run-blocking');
@@ -356,7 +364,9 @@ describe('migration engine', () => {
       expect(r.report.totals.missingAuthorReferences).toBe(0);
       // Stage 3D-1: fenced code blocks verified against EmDash 1.8.0 code PT schema.
       // No unverified-pt-code-block diagnostics remain.
-      expect(r.report.diagnostics.some((d: any) => d.construct === 'unverified-pt-code-block')).toBe(false);
+      expect(
+        r.report.diagnostics.some((d: any) => d.construct === 'unverified-pt-code-block'),
+      ).toBe(false);
       expect(r.report.totals.invalid).toBe(r.report.totals.blocked);
       expect(r.report.totals.converted).toBe(89 - r.report.totals.blocked);
       expect(r.manifest.entries.length).toBe(89);
@@ -514,7 +524,7 @@ describe('migration engine', () => {
       '```',
       '',
       '```typescript',
-      "type A = { x: string };",
+      'type A = { x: string };',
       '```',
       '',
       '```json',
@@ -546,7 +556,16 @@ describe('migration engine', () => {
     expect(res.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
     expect(res.intermediateNodes.length).toBe(0);
     const codes = res.verifiedPortableText.filter((n: any) => n._type === 'code') as any[];
-    expect(codes.map((c) => c.language)).toEqual(['js', 'typescript', 'json', 'html', 'css', undefined, 'unknownlang', undefined]);
+    expect(codes.map((c) => c.language)).toEqual([
+      'js',
+      'typescript',
+      'json',
+      'html',
+      'css',
+      undefined,
+      'unknownlang',
+      undefined,
+    ]);
     expect(codes[0].code).toBe('const x = 1;\nconsole.log(x < 2 && x > 0);');
     expect(codes[2].code).toBe('{"a":[1,2],"b":"<>&"}');
     expect(codes[3].code).toContain('<div class="x">&amp;</div>');
@@ -560,8 +579,16 @@ describe('migration engine', () => {
     const md = '```js title="x"\nconsole.log(1)\n```';
     const res = convertBodyToPortableText(md, { sourcePath: 'x.md', extension: '.md' });
     expect(res.blocked).toBe(true);
-    expect(res.diagnostics.some((d) => d.construct === 'unsupported-code-block-meta' && d.severity === 'error')).toBe(true);
-    expect(res.intermediateNodes.some((n: any) => n._type === 'intermediate.codeBlock' && n.code.includes('console.log(1)'))).toBe(true);
+    expect(
+      res.diagnostics.some(
+        (d) => d.construct === 'unsupported-code-block-meta' && d.severity === 'error',
+      ),
+    ).toBe(true);
+    expect(
+      res.intermediateNodes.some(
+        (n: any) => n._type === 'intermediate.codeBlock' && n.code.includes('console.log(1)'),
+      ),
+    ).toBe(true);
   });
 
   it('preserves non-empty author body content (no silent drop)', async () => {

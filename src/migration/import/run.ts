@@ -16,6 +16,11 @@ import { renderBylineResolutionReportMd } from './byline.js';
 import { buildMediaInventory, renderMediaInventoryReportMd } from '../media.js';
 import { buildTaxonomyResolution, renderTaxonomyResolutionReportMd } from '../taxonomy.js';
 import { buildTranslationResolution, renderTranslationResolutionReportMd } from '../translation.js';
+import {
+  buildMigrationReadiness,
+  renderMigrationExceptionsReportMd,
+  renderMigrationReadinessReportMd,
+} from '../readiness.js';
 
 export interface ImportRunOptions {
   rootDir: string;
@@ -92,6 +97,14 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     taxonomy,
   });
   mediaInventory.report.importPlanImpact = mediaImpact;
+  const readiness = buildMigrationReadiness({
+    importPlan: plan,
+    importReport: report,
+    byline: byline.report,
+    taxonomy: taxonomy.report,
+    translation: translation.report,
+    media: mediaInventory.report,
+  });
 
   await fs.mkdir(opts.outDir, { recursive: true });
   await fs.writeFile(
@@ -167,16 +180,82 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     'utf8',
   );
   // Stage 3D-4 taxonomy/translation resolution artifacts.
-  await fs.writeFile(path.join(opts.outDir, 'taxonomy-inventory.json'), stableStringify(taxonomy.inventory) + '\n', 'utf8');
-  await fs.writeFile(path.join(opts.outDir, 'taxonomy-mapping.json'), stableStringify(taxonomy.mappings) + '\n', 'utf8');
-  await fs.writeFile(path.join(opts.outDir, 'taxonomy-resolution-report.json'), stableStringify(taxonomy.report) + '\n', 'utf8');
-  await fs.writeFile(path.join(opts.outDir, 'taxonomy-resolution-report.md'), renderTaxonomyResolutionReportMd(taxonomy.report) + '\n', 'utf8');
-  await fs.writeFile(path.join(opts.outDir, 'taxonomy-collisions.json'), stableStringify(taxonomy.collisions) + '\n', 'utf8');
-  await fs.writeFile(path.join(opts.outDir, 'translation-inventory.json'), stableStringify(translation.inventory) + '\n', 'utf8');
-  await fs.writeFile(path.join(opts.outDir, 'translation-candidate-mapping.json'), stableStringify(translation.report) + '\n', 'utf8');
-  await fs.writeFile(path.join(opts.outDir, 'translation-resolution-report.json'), stableStringify(translation.report) + '\n', 'utf8');
-  await fs.writeFile(path.join(opts.outDir, 'translation-resolution-report.md'), renderTranslationResolutionReportMd(translation.report) + '\n', 'utf8');
-  await fs.writeFile(path.join(opts.outDir, 'translation-editorial-review.json'), stableStringify(translation.editorialReview) + '\n', 'utf8');
+  await fs.writeFile(
+    path.join(opts.outDir, 'taxonomy-inventory.json'),
+    stableStringify(taxonomy.inventory) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'taxonomy-mapping.json'),
+    stableStringify(taxonomy.mappings) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'taxonomy-resolution-report.json'),
+    stableStringify(taxonomy.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'taxonomy-resolution-report.md'),
+    renderTaxonomyResolutionReportMd(taxonomy.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'taxonomy-collisions.json'),
+    stableStringify(taxonomy.collisions) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'translation-inventory.json'),
+    stableStringify(translation.inventory) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'translation-candidate-mapping.json'),
+    stableStringify(translation.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'translation-resolution-report.json'),
+    stableStringify(translation.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'translation-resolution-report.md'),
+    renderTranslationResolutionReportMd(translation.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'translation-editorial-review.json'),
+    stableStringify(translation.editorialReview) + '\n',
+    'utf8',
+  );
+  // Stage 3E-1 readiness gate + exception registry (offline).
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-readiness.json'),
+    stableStringify(readiness.report.records) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-readiness-report.json'),
+    stableStringify(readiness.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-readiness-report.md'),
+    renderMigrationReadinessReportMd(readiness.report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-exceptions.json'),
+    stableStringify(readiness.registry) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-exceptions-report.md'),
+    renderMigrationExceptionsReportMd(readiness.registry) + '\n',
+    'utf8',
+  );
 
   return {
     plan,
@@ -187,6 +266,7 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     mediaInventory,
     taxonomy,
     translation,
+    readiness,
     exitCode: report.diagnostics.some((d) => d.severity === 'error') ? 1 : 0,
   };
 }
