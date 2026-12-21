@@ -358,10 +358,16 @@ function summarizePair(a: TranslationSourceRecord, b: TranslationSourceRecord, e
   return { pair, supportingMetadata, hasContradiction, hasStructuralSupport };
 }
 
-function classifyFromPairs(records: TranslationSourceRecord[], pairSummaries: PairSummary[], missingLocales: string[]): TranslationEvidenceStrength {
-  if (records.length < 2) return missingLocales.length > 0 ? 'missing' : 'independent';
-  if (pairSummaries.some((p) => p.hasContradiction)) return 'conflicting';
+function classifyFromPairs(
+  records: TranslationSourceRecord[],
+  pairSummaries: PairSummary[],
+  missingLocales: string[],
+  hasCandidateContradiction: boolean,
+): TranslationEvidenceStrength {
+  // Candidate-level contradictions (locale collisions, Stage 3A inconsistency, pair contradictions) win over all other states.
+  if (hasCandidateContradiction) return 'conflicting';
   if (missingLocales.length > 0) return 'missing';
+  if (records.length < 2) return 'independent';
 
   // Every relevant locale pair must independently show >=2 corroborating metadata signals and structural corroboration.
   const allPairsStrong = pairSummaries.length > 0 && pairSummaries.every((p) => p.supportingMetadata.size >= 2 && p.hasStructuralSupport);
@@ -424,7 +430,10 @@ export function buildTranslationResolution(posts: NormalizedPost[], stage3aCandi
         return true;
       }).sort((a, b) => (a.code + a.weight + a.detail).localeCompare(b.code + b.weight + b.detail));
 
-      const hasConflicts = uniqEvidence.some((e) => e.weight === 'contradicting') || cand.collisions.length > 0;
+      const hasConflicts =
+        cand.collisions.length > 0 ||
+        cand.inconsistent.length > 0 ||
+        uniqEvidence.some((e) => e.weight === 'contradicting');
       // Re-summarize from unique evidence (deterministic) for classification.
       const finalPairSummaries: PairSummary[] = [];
       for (let i = 0; i < sourceRecords.length; i++) {
@@ -432,7 +441,7 @@ export function buildTranslationResolution(posts: NormalizedPost[], stage3aCandi
           finalPairSummaries.push(summarizePair(sourceRecords[i], sourceRecords[j], uniqEvidence));
         }
       }
-      const evidenceStrength = classifyFromPairs(sourceRecords, finalPairSummaries, missingLocales);
+      const evidenceStrength = classifyFromPairs(sourceRecords, finalPairSummaries, missingLocales, hasConflicts);
       const unresolvedReasons: string[] = [
         'editorial verification required before linking',
         'no real EmDash translationGroupId/content IDs available offline',

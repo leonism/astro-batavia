@@ -343,6 +343,85 @@ describe('Stage 3D-4 translation resolution', () => {
     expect(c.hasConflicts).toBe(false);
   });
 
+  it('marks duplicate-locale collision as conflicting even when retained records would otherwise be strong', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/en/same.mdx' }),
+      post({ locale: 'es', slug: 'es/blog/same', title: 'B', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/es/same.mdx' }),
+      post({ locale: 'ja', slug: 'ja/blog/same', title: 'C', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/ja/same.mdx' }),
+    ];
+    const stage3a = buildTranslationCandidates(posts);
+    // Inject actual Stage 3A collision shape (duplicate locale).
+    stage3a[0] = {
+      ...stage3a[0],
+      collisions: [
+        {
+          locale: 'en',
+          reason: 'duplicate locale record',
+          kept: { sourceId: posts[0].sourceId, sourcePath: posts[0].sourcePath, slug: posts[0].slug, title: posts[0].title },
+          dropped: { sourceId: 'post:en:dup', sourcePath: 'src/content/blog/en/same-dup.mdx', slug: 'en/blog/same', title: 'A dup' },
+        },
+      ],
+    };
+    const r = buildTranslationResolution(posts, stage3a);
+    const c = r.report.candidates[0];
+    expect(c.hasConflicts).toBe(true);
+    expect(c.classification).toBe('conflicting');
+    expect(c.approved).toBe(false);
+    expect(c.translationGroupId).toBeNull();
+  });
+
+  it('marks Stage 3A inconsistency as conflicting', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/en/same.mdx' }),
+      post({ locale: 'es', slug: 'es/blog/same', title: 'B', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/es/same.mdx' }),
+      post({ locale: 'ja', slug: 'ja/blog/same', title: 'C', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/ja/same.mdx' }),
+    ];
+    const stage3a = buildTranslationCandidates(posts);
+    stage3a[0] = { ...stage3a[0], inconsistent: ['manual inconsistency: conflicting locale metadata'] };
+    const r = buildTranslationResolution(posts, stage3a);
+    const c = r.report.candidates[0];
+    expect(c.hasConflicts).toBe(true);
+    expect(c.classification).toBe('conflicting');
+  });
+
+  it('marks collision+single retained locale as conflicting (not missing)', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/en/same.mdx' }),
+    ];
+    const stage3a = buildTranslationCandidates(posts);
+    stage3a[0] = {
+      ...stage3a[0],
+      collisions: [
+        {
+          locale: 'en',
+          reason: 'duplicate locale record',
+          kept: { sourceId: posts[0].sourceId, sourcePath: posts[0].sourcePath, slug: posts[0].slug, title: posts[0].title },
+          dropped: { sourceId: 'post:en:dup', sourcePath: 'src/content/blog/en/same-dup.mdx', slug: 'en/blog/same', title: 'A dup' },
+        },
+      ],
+      missingLocales: ['es', 'ja'],
+    };
+    const r = buildTranslationResolution(posts, stage3a);
+    const c = r.report.candidates[0];
+    expect(c.hasConflicts).toBe(true);
+    expect(c.classification).toBe('conflicting');
+    expect(c.classification).not.toBe('missing');
+  });
+
+  it('keeps normal incomplete candidate without contradictions as missing', () => {
+    const posts = [
+      post({ locale: 'en', slug: 'en/blog/only-en', title: 'Only EN', sourcePath: 'src/content/blog/en/only-en.mdx' }),
+    ];
+    const stage3a = buildTranslationCandidates(posts);
+    const r = buildTranslationResolution(posts, stage3a);
+    const c = r.report.candidates[0];
+    expect(c.hasConflicts).toBe(false);
+    expect(c.classification).toBe('missing');
+    expect(c.approved).toBe(false);
+    expect(c.translationGroupId).toBeNull();
+    expect(Object.values(c.translationOfAssignments)).toEqual([null]);
+  });
+
   it('can be strong when every relevant pair has >=2 metadata matches and structural corroboration', () => {
     const posts = [
       post({ locale: 'en', slug: 'en/blog/same', title: 'A', authorRef: 'Alex', pubDate: '2024-01-01T00:00:00.000Z', heroImage: 'https://img/a.jpg', sourcePath: 'src/content/blog/en/same.mdx' }),
