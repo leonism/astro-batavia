@@ -237,6 +237,71 @@ describe('Stage 3D-3 media inventory', () => {
     }
   });
 
+  it('gives distinct deterministic group IDs to different query URLs that share a redacted display key', async () => {
+    const root = await makeRoot();
+    try {
+      const u80 = 'https://images.example.com/photo.jpg?q=80&w=256';
+      const u90 = 'https://images.example.com/photo.jpg?q=90&w=256';
+      const redactedKey = 'https://images.example.com/photo.jpg?<redacted>';
+      const refs = [
+        ref(u80, { sourcePath: 'src/content/blog/en/a.mdx' }),
+        ref(u80, { sourcePath: 'src/content/blog/es/b.mdx' }),
+        ref(u90, { sourcePath: 'src/content/blog/en/c.mdx' }),
+        ref(u90, { sourcePath: 'src/content/blog/ja/d.mdx' }),
+        ref('HTTPS://Images.Example.com:443/photo.jpg?q=80&w=256#frag', {
+          sourcePath: 'src/content/blog/ja/e.mdx',
+        }),
+        ref('HTTPS://Images.Example.com:443/photo.jpg?q=90&w=256#frag', {
+          sourcePath: 'src/content/blog/en/f.mdx',
+        }),
+      ];
+      const first = buildMediaInventory(refs, root);
+      const entryById = new Map(first.inventory.entries.map((e) => [e.referenceId, e]));
+
+      const repeated = first.duplicateGroups.filter((g) => g.kind === 'repeated-url');
+      expect(repeated).toHaveLength(2);
+      expect(new Set(repeated.map((g) => g.key))).toEqual(new Set([redactedKey]));
+      expect(new Set(repeated.map((g) => g.groupId)).size).toBe(2);
+      for (const g of repeated) {
+        expect(g.referenceIds).toHaveLength(2);
+        const queries = new Set(
+          g.referenceIds.map((id) => new URL(entryById.get(id)!.value).searchParams.get('q')),
+        );
+        expect(queries.size).toBe(1);
+      }
+
+      const normalized = first.duplicateGroups.filter((g) => g.kind === 'normalized-url-equivalent');
+      expect(normalized).toHaveLength(2);
+      expect(new Set(normalized.map((g) => g.key))).toEqual(new Set([redactedKey]));
+      expect(new Set(normalized.map((g) => g.groupId)).size).toBe(2);
+      for (const g of normalized) {
+        expect(g.referenceIds).toHaveLength(3);
+        const queries = new Set(
+          g.referenceIds.map((id) => new URL(entryById.get(id)!.value).searchParams.get('q')),
+        );
+        expect(queries.size).toBe(1);
+      }
+
+      // Distinct identities must never collapse into one group.
+      const allIds = new Set(first.duplicateGroups.map((g) => g.groupId));
+      expect(allIds.size).toBe(first.duplicateGroups.length);
+
+      // Deterministic across rebuilds.
+      const second = buildMediaInventory(refs, root);
+      expect(stableStringify(first.duplicateGroups)).toBe(stableStringify(second.duplicateGroups));
+      expect(stableStringify(first.inventory)).toBe(stableStringify(second.inventory));
+
+      // Human-readable output never exposes raw query values.
+      const md = renderMediaInventoryReportMd(first.report);
+      expect(md).not.toContain('q=80');
+      expect(md).not.toContain('q=90');
+      expect(md).not.toContain('w=256');
+      expect(md).toContain(redactedKey);
+    } finally {
+      await cleanup(root);
+    }
+  });
+
   it('reports missing alt text and preserved/incomplete attribution without inference', async () => {
     const root = await makeRoot();
     try {

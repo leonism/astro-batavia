@@ -665,15 +665,18 @@ function classifyReference(ref: MediaReference, rootDir: string): MediaInventory
 
 function makeGroup(
   kind: MediaDuplicateKind,
-  key: string,
+  /** Unredacted grouping identity; never written to human-readable output. */
+  identity: string,
+  /** Redacted display key safe for reports. */
+  displayKey: string,
   entries: MediaInventoryEntry[],
   evidence: string,
   mergeable: boolean,
 ): MediaDuplicateGroup {
   return {
-    groupId: `dup:${kind}:${sha256(key).slice(0, 16)}`,
+    groupId: `dup:${kind}:${sha256(identity).slice(0, 16)}`,
     kind,
-    key,
+    key: displayKey,
     referenceIds: entries.map((e) => e.referenceId).sort(),
     sourcePaths: [...new Set(entries.map((e) => e.sourcePath))].sort(),
     values: [...new Set(entries.map((e) => e.displayValue))].sort(),
@@ -706,6 +709,7 @@ export function buildDuplicateGroups(entries: MediaInventoryEntry[]): MediaDupli
       makeGroup(
         'exact-duplicate-reference',
         key,
+        key,
         items,
         'Identical source record, field, and verbatim value repeated.',
         false,
@@ -720,6 +724,7 @@ export function buildDuplicateGroups(entries: MediaInventoryEntry[]): MediaDupli
     groups.push(
       makeGroup(
         'repeated-url',
+        key,
         redactValue(key),
         items,
         'Same verbatim external URL referenced more than once.',
@@ -736,6 +741,7 @@ export function buildDuplicateGroups(entries: MediaInventoryEntry[]): MediaDupli
     groups.push(
       makeGroup(
         'normalized-url-equivalent',
+        key,
         redactValue(key),
         items,
         'Different raw URLs normalize to the same scheme/host/port/path/query after documented normalization.',
@@ -752,6 +758,7 @@ export function buildDuplicateGroups(entries: MediaInventoryEntry[]): MediaDupli
     groups.push(
       makeGroup(
         'identical-local-file',
+        key.slice(0, 16),
         key.slice(0, 16),
         items,
         'Distinct repository paths contain byte-identical files (SHA-256 + size).',
@@ -774,6 +781,7 @@ export function buildDuplicateGroups(entries: MediaInventoryEntry[]): MediaDupli
     groups.push(
       makeGroup(
         'unproven-similarity',
+        key,
         key,
         items,
         'Same filename/extension but different URL, path, or hash; similarity is unproven.',
