@@ -26,23 +26,30 @@ Warnings are not auto-promoted to ready. No automatic diagnostic resolution is p
 
 ## Severity / rule highlights
 
-- `error` / contradictory identity (e.g. conflicting byline authorRef): `blocked`.
-- Translation conflicting: `blocked` (candidate-level) and review-gated.
-- Translation partial/strong-unapproved: `requires-editorial-review`; no `translationOf`/group IDs.
+- `error` / contradictory identity (e.g. conflicting byline authorRef): `blocked` for standalone content readiness of that record.
+- Translation conflicting: `translationRelationshipReadiness=blocked` (candidate-level/group scope) and review-gated; does **not** auto-block standalone post content import.
+- Translation partial/strong-unapproved: `requires-editorial-review` for translation relationship; no `translationOf`/group IDs.
 - External media unresolved (no verified EmDash media ID, availability/licensing unverified): `requires-editorial-review`.
 - Unknown/unmapped frontmatter, route/date semantic confirmations: `requires-editorial-review`.
-- Orphaned `astro-batavia-team.md` author profile: explicit editorial exception (no auto-delete/map).
+- Orphaned `astro-batavia-team.md` author profile: explicit editorial exception attached to the author record (no auto-delete/map).
 
 ## Exception schema (machine-readable)
 
 `migration-exceptions.json`:
 
-- `exceptionId` (stable hash), `sourceId`, `sourcePath`, `contentType`, `locale`, `slug`
+- `exceptionId` (stable hash), `scope` (`record` | `translation-candidate`)
+- Record-scope: `sourceId`, `sourcePath`, `contentType`, `locale`, `slug`
+- Group-scope (translation candidate): `candidateId`, `affectedRecords[]` (`sourceId`, `sourcePath`, `contentType`, `locale`, `slug`), plus neutral group `sourcePath`/`slug`
 - `category`, `severity`, `construct`
 - `originalDiagnostic` (preserved), `explanation`, `requiredAction`
 - `resolutionKind` (`automatic|editorial|technical|editorial-or-technical`)
-- `status` (`open`), `blocksReadiness`, `requiresEditorialReview`
+- `status` (`open`), `blocksReadiness`, `blocksContentReadiness`, `blocksTranslationRelationship`, `requiresEditorialReview`, `editorialApprovalStatus`
 - `dependencies`, `evidenceRefs`
+
+Record readiness (`migration-readiness.json` / report records) includes:
+
+- `contentReadiness` (standalone content), `translationRelationshipReadiness` (`not-applicable|ready|blocked|requires-editorial-review`), `editorialApprovalStatus`
+- record exception IDs (`blockingExceptionIds`, `editorialExceptionIds`, `warningExceptionIds`) and `relatedGroupExceptionIds`
 
 ## Artifacts
 

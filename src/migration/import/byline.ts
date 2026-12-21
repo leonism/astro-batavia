@@ -1,6 +1,7 @@
 import { stableStringify } from '../utils.js';
 import type { Diagnostic, NormalizedAuthor, NormalizedPost } from '../types.js';
 import type { EmDashBylineCreatePayload } from './types.js';
+import type { AdjudicationValidation } from './byline-adjudication.js';
 
 /**
  * EmDash 1.8.0 byline evidence (local package inspect):
@@ -148,6 +149,11 @@ export interface BylineResolutionReport {
     duplicateDisplayNames: number;
     conflictingMetadata: number;
     profilesMapped: number;
+    adjudicationsTotal: number;
+    adjudicationsPending: number;
+    adjudicationsApprovedApplied: number;
+    adjudicationsRejected: number;
+    adjudicationsInvalid: number;
   };
   diagnostics: Diagnostic[];
   conflicts: BylineConflict[];
@@ -163,6 +169,7 @@ export interface BylineResolutionReport {
   duplicateDisplayNames: Array<{ key: string; sourcePaths: string[]; sourceIds: string[] }>;
   postReferences: PostBylineReference[];
   postsWithoutAuthorRef: BylineMappingManifest['postsWithoutAuthorRef'];
+  adjudications: AdjudicationValidation[];
   /** Filled by import-plan integration; separate before/after diagnostics. */
   importPlanImpact: ImportPlanDiagnosticImpact | null;
 }
@@ -197,6 +204,7 @@ function authorIdentityKey(author: NormalizedAuthor): string {
 export function buildBylineResolution(input: {
   posts: NormalizedPost[];
   authors: NormalizedAuthor[];
+  adjudications?: AdjudicationValidation[];
 }): BylineResolutionResult {
   const authors = [...input.authors].sort((a, b) =>
     (a.sourcePath + a.sourceId).localeCompare(b.sourcePath + b.sourceId),
@@ -330,8 +338,8 @@ export function buildBylineResolution(input: {
 
   const isProfileUsable = (a: NormalizedAuthor): boolean =>
     BYLINE_SLUG_PATTERN.test(a.slug) &&
-    !(duplicateSourceIdentities.some((d) => d.sourceIds.includes(a.sourceId))) &&
-    !(duplicateDestinationSlugs.some((d) => d.key === a.slug));
+    !duplicateSourceIdentities.some((d) => d.sourceIds.includes(a.sourceId)) &&
+    !duplicateDestinationSlugs.some((d) => d.key === a.slug);
 
   // --- resolve post author references ---
   const postReferences: PostBylineReference[] = [];
@@ -360,10 +368,7 @@ export function buildBylineResolution(input: {
     const evidence: string[] = [];
     const refConflicts: BylineConflict[] = [];
     const candidates = new Map<string, NormalizedAuthor>();
-    const addCandidates = (
-      list: NormalizedAuthor[],
-      note: (a: NormalizedAuthor) => string,
-    ) => {
+    const addCandidates = (list: NormalizedAuthor[], note: (a: NormalizedAuthor) => string) => {
       for (const a of list) {
         if (candidates.has(a.sourceId)) continue;
         candidates.set(a.sourceId, a);
@@ -381,8 +386,7 @@ export function buildBylineResolution(input: {
     } else if (bySlugLower.has(ref.toLowerCase())) {
       addCandidates(
         bySlugLower.get(ref.toLowerCase())!,
-        (a) =>
-          `authorRef "${ref}" case-insensitive match to author source slug "${a.slug}"`,
+        (a) => `authorRef "${ref}" case-insensitive match to author source slug "${a.slug}"`,
       );
     } else {
       // Tier 2: explicit author reference matching exact profile display name.
@@ -448,9 +452,36 @@ export function buildBylineResolution(input: {
           value: urlSlug,
           detail: `authorURL points to author slug "${urlSlug}" but author reference resolved to profile slug "${resolved.slug}" (profile for "${urlSlug}" ${bySlug.has(urlSlug) ? 'exists' : 'does not exist'}).`,
         };
-        refConflicts.push(c);
-        conflicts.push(c);
-        status = 'conflict';
+        const adjudication = (input.adjudications ?? []).find(
+          (v) =>
+            v.applicable &&
+            v.decision.conflictKind === 'author-url-slug-mismatch' &&
+            v.decision.sourcePath === post.sourcePath &&
+            v.decision.sourceId === post.sourceId &&
+            v.normalizedTargetSourceId === resolved.sourceId,
+        );
+        if (adjudication) {
+          evidence.push(`Original conflict preserved: ${c.detail}`);
+          evidence.push(
+            `Approved adjudication ${adjudication.decision.decisionId} by ${adjudication.decision.reviewer ?? 'unknown'}: ${adjudication.decision.rationale ?? 'no rationale'}`,
+          );
+          // Do not mark as conflict; explicit approved adjudication applies to this affected record only.
+        } else {
+          refConflicts.push(c);
+          conflicts.push(c);
+          status = 'conflict';
+          const pending = (input.adjudications ?? []).find(
+            (v) =>
+              v.decision.conflictKind === 'author-url-slug-mismatch' &&
+              v.decision.sourcePath === post.sourcePath &&
+              v.decision.sourceId === post.sourceId,
+          );
+          if (pending && !pending.applicable) {
+            evidence.push(
+              `Adjudication ${pending.decision.decisionId} present but not applicable (status=${pending.decision.status}, valid=${pending.valid}).`,
+            );
+          }
+        }
       }
     }
     for (const c of refConflicts) {
@@ -464,7 +495,10 @@ export function buildBylineResolution(input: {
         slug: post.slug,
         construct: 'byline-reference-ambiguous',
         severity: 'warning',
-        reason: `Author reference "${ref}" matches multiple profiles: ${localeCompatible.map((a) => a.sourceId).sort().join(', ')}. No identity chosen.`,
+        reason: `Author reference "${ref}" matches multiple profiles: ${localeCompatible
+          .map((a) => a.sourceId)
+          .sort()
+          .join(', ')}. No identity chosen.`,
         remediation: 'Disambiguate with an explicit author slug/reference.',
       });
     } else if (status === 'missing') {
@@ -484,7 +518,10 @@ export function buildBylineResolution(input: {
         slug: post.slug,
         construct: 'byline-reference-conflict',
         severity: 'warning',
-        reason: `Author reference "${ref}" matched profile "${resolved?.slug}" but conflicting metadata prevents resolution: ${refConflicts.filter((c) => c.kind === 'author-url-slug-mismatch').map((c) => c.detail).join(' ')}`,
+        reason: `Author reference "${ref}" matched profile "${resolved?.slug}" but conflicting metadata prevents resolution: ${refConflicts
+          .filter((c) => c.kind === 'author-url-slug-mismatch')
+          .map((c) => c.detail)
+          .join(' ')}`,
         remediation: 'Reconcile post author metadata with the author profile before import.',
       });
     }
@@ -579,7 +616,8 @@ export function buildBylineResolution(input: {
     }
     evidence.push('bylineCreateBody.displayName copies author.name');
     evidence.push('bylineCreateBody.bio copies author.bio');
-    if (author.locale) evidence.push(`bylineCreateBody.locale copies source author locale "${author.locale}"`);
+    if (author.locale)
+      evidence.push(`bylineCreateBody.locale copies source author locale "${author.locale}"`);
     else
       entryUnresolved.push({
         field: 'locale',
@@ -610,7 +648,8 @@ export function buildBylineResolution(input: {
       unsupportedMetadata.push({
         field: 'social',
         value: author.social,
-        reason: 'No verified byline field mapping in bylineCreateBody (websiteUrl not auto-selected from social map).',
+        reason:
+          'No verified byline field mapping in bylineCreateBody (websiteUrl not auto-selected from social map).',
       });
     if (author.sameAs && author.sameAs.length > 0)
       unsupportedMetadata.push({
@@ -622,7 +661,8 @@ export function buildBylineResolution(input: {
       unsupportedMetadata.push({
         field: 'role',
         value: author.role,
-        reason: 'No verified byline field mapping; customFields not used without explicit decision.',
+        reason:
+          'No verified byline field mapping; customFields not used without explicit decision.',
       });
     if (author.bodyMarkdown)
       unsupportedMetadata.push({
@@ -650,8 +690,7 @@ export function buildBylineResolution(input: {
       .filter(
         (r) =>
           r.resolvedSourceId === author.sourceId ||
-          (r.resolutionStatus === 'conflict' &&
-            r.candidateSourceIds.includes(author.sourceId)),
+          (r.resolutionStatus === 'conflict' && r.candidateSourceIds.includes(author.sourceId)),
       )
       .map((r) => ({
         sourceId: r.sourceId,
@@ -750,6 +789,8 @@ export function buildBylineResolution(input: {
   const orphaned = entries.filter((e) => e.orphaned);
   const mapped = entries.filter((e) => e.destination.payload !== null);
 
+  const adjudications = input.adjudications ?? [];
+  for (const v of adjudications) diagnostics.push(...v.diagnostics);
   const report: BylineResolutionReport = {
     version: 1,
     generatedAt: 'deterministic',
@@ -773,6 +814,11 @@ export function buildBylineResolution(input: {
       duplicateDisplayNames: duplicateDisplayNames.length,
       conflictingMetadata: conflicts.length,
       profilesMapped: mapped.length,
+      adjudicationsTotal: adjudications.length,
+      adjudicationsPending: adjudications.filter((v) => v.decision.status === 'pending').length,
+      adjudicationsApprovedApplied: adjudications.filter((v) => v.applicable).length,
+      adjudicationsRejected: adjudications.filter((v) => v.decision.status === 'rejected').length,
+      adjudicationsInvalid: adjudications.filter((v) => !v.valid).length,
     },
     diagnostics: diagnostics.sort((a, b) =>
       (a.sourcePath + a.construct + a.reason).localeCompare(b.sourcePath + b.construct + b.reason),
@@ -792,6 +838,7 @@ export function buildBylineResolution(input: {
     duplicateDisplayNames,
     postReferences,
     postsWithoutAuthorRef,
+    adjudications,
     importPlanImpact: null,
   };
 

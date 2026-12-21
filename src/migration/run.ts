@@ -8,6 +8,12 @@ import { buildTaxonomyResolution, renderTaxonomyResolutionReportMd } from './tax
 import { buildTranslationResolution, renderTranslationResolutionReportMd } from './translation.js';
 import { buildImportPlan } from './import/adapter.js';
 import {
+  loadBylineAdjudicationFile,
+  validateBylineAdjudications,
+  renderBylineAdjudicationMd,
+  serializeBylineAdjudication,
+} from './import/byline-adjudication.js';
+import {
   buildMigrationReadiness,
   renderMigrationExceptionsReportMd,
   renderMigrationReadinessReportMd,
@@ -207,6 +213,12 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
   );
 
   // Stage 3E-1 readiness gate + exception registry (offline, deterministic).
+  const adjudicationPath =
+    opts.bylineAdjudicationPath ??
+    path.join(opts.rootDir, 'src/migration/adjudication/byline-adjudication.json');
+  const adjudication = await loadBylineAdjudicationFile(adjudicationPath);
+  const bylineAdjudications = validateBylineAdjudications(adjudication.file, authors);
+
   const {
     plan,
     report: importReport,
@@ -219,6 +231,7 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     reportTranslationCandidatesCount: translationCandidates.length,
     mediaInventory: mediaInventory.inventory,
     taxonomy,
+    bylineAdjudications,
   });
   mediaInventory.report.importPlanImpact = mediaImpact;
   const readiness = buildMigrationReadiness({
@@ -254,6 +267,18 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     renderMigrationExceptionsReportMd(readiness.registry) + '\n',
     'utf8',
   );
+  if (adjudication.file) {
+    await fs.writeFile(
+      path.join(opts.outDir, 'byline-adjudication.json'),
+      serializeBylineAdjudication(adjudication.file),
+      'utf8',
+    );
+    await fs.writeFile(
+      path.join(opts.outDir, 'byline-adjudication-report.md'),
+      renderBylineAdjudicationMd(adjudication.file, bylineAdjudications) + '\n',
+      'utf8',
+    );
+  }
 
   const exitCode = report.totals.invalid > 0 || report.totals.blocked > 0 ? 1 : 0;
   return { manifest, report, mediaInventory, taxonomy, translation, readiness, exitCode };

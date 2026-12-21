@@ -13,12 +13,9 @@ import {
   type ImportPlanDiagnosticImpact,
   type PostBylineReference,
 } from './byline.js';
-import type {
-  MediaImportPlanImpact,
-  MediaInventory,
-  MediaInventoryEntry,
-} from '../media.js';
+import type { MediaImportPlanImpact, MediaInventory, MediaInventoryEntry } from '../media.js';
 import type { TaxonomyResolutionResult } from '../taxonomy.js';
+import type { AdjudicationValidation } from './byline-adjudication.js';
 
 const ADAPTER = 'emdash-stage-3b/v1' as const;
 const TARGET = {
@@ -38,6 +35,7 @@ export function buildImportPlan(input: {
   reportTranslationCandidatesCount: number;
   mediaInventory?: MediaInventory;
   taxonomy?: TaxonomyResolutionResult;
+  bylineAdjudications?: AdjudicationValidation[];
 }): {
   plan: ImportPlan;
   report: ImportReport;
@@ -48,7 +46,11 @@ export function buildImportPlan(input: {
   const records: PlannedRecord[] = [];
   const postsById = new Map(input.posts.map((p) => [p.sourceId, p]));
   const authorsById = new Map(input.authors.map((a) => [a.sourceId, a]));
-  const byline = buildBylineResolution({ posts: input.posts, authors: input.authors });
+  const byline = buildBylineResolution({
+    posts: input.posts,
+    authors: input.authors,
+    adjudications: input.bylineAdjudications,
+  });
   const bylineRefByPostId = new Map(byline.report.postReferences.map((r) => [r.sourceId, r]));
   const mediaByRef = new Map<string, MediaInventoryEntry>();
   for (const entry of input.mediaInventory?.entries ?? []) {
@@ -132,9 +134,7 @@ export function buildImportPlan(input: {
         );
         continue;
       }
-      records.push(
-        adaptAuthor(author, entry.sourceHash, idempotency, diagnostics, mediaFor),
-      );
+      records.push(adaptAuthor(author, entry.sourceHash, idempotency, diagnostics, mediaFor));
       continue;
     }
 
@@ -298,7 +298,9 @@ function buildBylineImpact(
     totalUnresolvedDiagnosticsBefore: afterTotal + removed,
     totalUnresolvedDiagnosticsAfter: afterTotal,
     eligibleReadyBefore: eligibleBeforeReady,
-    eligibleReadyAfter: records.filter((r) => r.eligibility === 'eligible' && r.unresolved.length === 0).length,
+    eligibleReadyAfter: records.filter(
+      (r) => r.eligibility === 'eligible' && r.unresolved.length === 0,
+    ).length,
     importReadyAfter: 0,
   };
 }
@@ -552,7 +554,9 @@ function adaptPost(
       );
       // Preserve any resolved slugs as evidence only; do not emit partial payload mapping.
       if (resolvedSlugs.length > 0) {
-        taxonomyMappingEvidence[`${taxonomyType}ResolvedSlugsNotEmitted`] = [...new Set(resolvedSlugs)];
+        taxonomyMappingEvidence[`${taxonomyType}ResolvedSlugsNotEmitted`] = [
+          ...new Set(resolvedSlugs),
+        ];
       }
     }
   }
