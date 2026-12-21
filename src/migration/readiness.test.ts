@@ -223,8 +223,20 @@ describe('Stage 3E-1 readiness gate', () => {
     expect(out.registry.exceptions[0].originalDiagnostic.reason).toBe('original reason');
   });
 
-  it('includes orphaned profile and conflicting/partial translation candidates as explicit exceptions', () => {
-    const plan = basePlan([rec({})]);
+  it('includes orphaned profile and conflicting/partial/strong translation candidates as explicit exceptions', () => {
+    const plan = basePlan([
+      rec({
+        sourceId: 'author:astro-batavia-team',
+        sourcePath: 'src/content/authors/astro-batavia-team.md',
+        contentType: 'author',
+        preserved: { locale: undefined, sourceSlugFull: 'astro-batavia-team' },
+      }),
+      rec({
+        sourceId: 'post:en:ai-fundamentals',
+        sourcePath: 'src/content/blog/en/ai-fundamentals.mdx',
+        preserved: { locale: 'en', sourceSlugFull: 'en/blog/ai-fundamentals' },
+      }),
+    ]);
     const out = buildMigrationReadiness({
       importPlan: plan,
       importReport: baseImportReport(plan.records, 0),
@@ -249,59 +261,238 @@ describe('Stage 3E-1 readiness gate', () => {
             classification: 'conflicting',
             localesPresent: ['en', 'es', 'ja'],
             missingLocales: [],
-            sourceRecords: [{ sourcePath: 'src/content/blog/en/devops-automation-strategies.mdx' }],
+            sourceRecords: [
+              {
+                sourceId: 'post:en:devops-automation-strategies',
+                sourcePath: 'src/content/blog/en/devops-automation-strategies.mdx',
+                locale: 'en',
+                slug: 'en/blog/devops-automation-strategies',
+              },
+              {
+                sourceId: 'post:es:devops-automation-strategies',
+                sourcePath: 'src/content/blog/es/devops-automation-strategies.mdx',
+                locale: 'es',
+                slug: 'es/blog/devops-automation-strategies',
+              },
+              {
+                sourceId: 'post:ja:devops-automation-strategies',
+                sourcePath: 'src/content/blog/ja/devops-automation-strategies.mdx',
+                locale: 'ja',
+                slug: 'ja/blog/devops-automation-strategies',
+              },
+            ],
           },
           {
             candidateId: 'translation-candidate:cloud-computing-evolution',
             classification: 'partial',
             localesPresent: ['en', 'es', 'ja'],
             missingLocales: [],
-            sourceRecords: [{ sourcePath: 'src/content/blog/en/cloud-computing-evolution.mdx' }],
+            sourceRecords: [
+              {
+                sourceId: 'post:en:cloud-computing-evolution',
+                sourcePath: 'src/content/blog/en/cloud-computing-evolution.mdx',
+                locale: 'en',
+                slug: 'en/blog/cloud-computing-evolution',
+              },
+            ],
           },
           {
             candidateId: 'translation-candidate:ai-fundamentals',
             classification: 'strong',
             localesPresent: ['en', 'es', 'ja'],
             missingLocales: [],
-            sourceRecords: [{ sourcePath: 'src/content/blog/en/ai-fundamentals.mdx' }],
+            sourceRecords: [
+              {
+                sourceId: 'post:en:ai-fundamentals',
+                sourcePath: 'src/content/blog/en/ai-fundamentals.mdx',
+                locale: 'en',
+                slug: 'en/blog/ai-fundamentals',
+              },
+              {
+                sourceId: 'post:es:ai-fundamentals',
+                sourcePath: 'src/content/blog/es/ai-fundamentals.mdx',
+                locale: 'es',
+                slug: 'es/blog/ai-fundamentals',
+              },
+            ],
           },
         ],
       } as any,
     });
-    expect(
-      out.registry.exceptions.some(
-        (e) =>
-          e.construct === 'orphaned-author-profile' && e.sourcePath.includes('astro-batavia-team'),
-      ),
-    ).toBe(true);
+
+    const orphan = out.registry.exceptions.find((e) => e.construct === 'orphaned-author-profile');
+    expect(orphan?.sourceId).toBe('author:astro-batavia-team');
+    const authorRecord = out.report.records.find((r) => r.sourceId === 'author:astro-batavia-team');
+    expect(authorRecord?.editorialExceptionIds).toContain(orphan?.exceptionId);
+    expect(authorRecord?.reasons).toContain('orphaned-author-profile:warning');
+    expect(authorRecord?.contentReadiness).toBe('requires-editorial-review');
+
     const tr = out.registry.exceptions.filter(
       (e) => e.construct === 'translation-candidate-review',
     );
     expect(tr).toHaveLength(3);
-    expect(
-      tr.some(
-        (e) =>
-          e.severity === 'error' &&
-          e.blocksReadiness === true &&
-          e.sourceId.includes('devops-automation-strategies'),
-      ),
-    ).toBe(true);
-    expect(
-      tr.some(
-        (e) =>
-          e.severity === 'warning' &&
-          e.requiresEditorialReview === true &&
-          e.sourceId.includes('cloud-computing-evolution'),
-      ),
-    ).toBe(true);
-    expect(
-      tr.some(
-        (e) =>
-          e.severity === 'warning' &&
-          e.requiresEditorialReview === true &&
-          e.sourceId.includes('ai-fundamentals'),
-      ),
-    ).toBe(true);
+    const conflict = tr.find((e) => e.candidateId?.includes('devops-automation-strategies'))!;
+    expect(conflict.scope).toBe('translation-candidate');
+    expect(conflict.sourceId).toBeUndefined();
+    expect(conflict.blocksContentReadiness).toBe(false);
+    expect(conflict.blocksTranslationRelationship).toBe(true);
+    expect(conflict.affectedRecords?.map((r) => r.sourceId).sort()).toEqual([
+      'post:en:devops-automation-strategies',
+      'post:es:devops-automation-strategies',
+      'post:ja:devops-automation-strategies',
+    ]);
+
+    const partial = tr.find((e) => e.candidateId?.includes('cloud-computing-evolution'))!;
+    expect(partial.blocksContentReadiness).toBe(false);
+    expect(partial.blocksTranslationRelationship).toBe(false);
+    expect(partial.requiresEditorialReview).toBe(true);
+
+    const strong = tr.find((e) => e.candidateId?.includes('ai-fundamentals'))!;
+    expect(strong.scope).toBe('translation-candidate');
+    expect(strong.affectedRecords?.map((r) => r.sourceId).sort()).toEqual([
+      'post:en:ai-fundamentals',
+      'post:es:ai-fundamentals',
+    ]);
+  });
+
+  it('conflicting translation relationship does not block standalone content import', () => {
+    const plan = basePlan([
+      rec({
+        sourceId: 'post:en:devops-automation-strategies',
+        sourcePath: 'src/content/blog/en/devops-automation-strategies.mdx',
+        preserved: { locale: 'en', sourceSlugFull: 'en/blog/devops-automation-strategies' },
+      }),
+      rec({
+        sourceId: 'post:es:devops-automation-strategies',
+        sourcePath: 'src/content/blog/es/devops-automation-strategies.mdx',
+        preserved: { locale: 'es', sourceSlugFull: 'es/blog/devops-automation-strategies' },
+      }),
+    ]);
+    const out = buildMigrationReadiness({
+      importPlan: plan,
+      importReport: baseImportReport(plan.records, 0),
+      byline,
+      taxonomy,
+      media,
+      translation: {
+        ...translation,
+        candidates: [
+          {
+            candidateId: 'translation-candidate:devops-automation-strategies',
+            classification: 'conflicting',
+            localesPresent: ['en', 'es'],
+            missingLocales: ['ja'],
+            sourceRecords: [
+              {
+                sourceId: 'post:en:devops-automation-strategies',
+                sourcePath: 'src/content/blog/en/devops-automation-strategies.mdx',
+                locale: 'en',
+                slug: 'en/blog/devops-automation-strategies',
+              },
+              {
+                sourceId: 'post:es:devops-automation-strategies',
+                sourcePath: 'src/content/blog/es/devops-automation-strategies.mdx',
+                locale: 'es',
+                slug: 'es/blog/devops-automation-strategies',
+              },
+            ],
+          },
+        ],
+      } as any,
+    });
+
+    for (const r of out.report.records) {
+      expect(r.contentReadiness).toBe('ready');
+      expect(r.readiness).toBe('ready');
+      expect(r.translationRelationshipReadiness).toBe('blocked');
+      expect(r.relatedGroupExceptionIds).toHaveLength(1);
+    }
+    const ex = out.registry.exceptions.find((e) => e.construct === 'translation-candidate-review')!;
+    expect(ex.blocksContentReadiness).toBe(false);
+    expect(ex.blocksTranslationRelationship).toBe(true);
+  });
+
+  it('keeps record/group exception references consistent (no orphaned IDs)', () => {
+    const plan = basePlan([
+      rec({
+        sourceId: 'author:astro-batavia-team',
+        sourcePath: 'src/content/authors/astro-batavia-team.md',
+        contentType: 'author',
+        preserved: { locale: undefined, sourceSlugFull: 'astro-batavia-team' },
+      }),
+      rec({
+        sourceId: 'post:en:one',
+        sourcePath: 'src/content/blog/en/one.mdx',
+        unresolved: [diag('heroImage', 'warning')],
+        preserved: { locale: 'en', sourceSlugFull: 'en/blog/one' },
+      }),
+    ]);
+    const out = buildMigrationReadiness({
+      importPlan: plan,
+      importReport: baseImportReport(plan.records, 1),
+      byline: {
+        ...byline,
+        orphanedProfiles: [
+          {
+            sourceId: 'author:astro-batavia-team',
+            sourcePath: 'src/content/authors/astro-batavia-team.md',
+            sourceSlug: 'astro-batavia-team',
+            displayName: 'Astro Batavia Team',
+          },
+        ],
+      } as any,
+      taxonomy,
+      media,
+      translation: {
+        ...translation,
+        candidates: [
+          {
+            candidateId: 'translation-candidate:one',
+            classification: 'partial',
+            localesPresent: ['en'],
+            missingLocales: ['es', 'ja'],
+            sourceRecords: [
+              {
+                sourceId: 'post:en:one',
+                sourcePath: 'src/content/blog/en/one.mdx',
+                locale: 'en',
+                slug: 'en/blog/one',
+              },
+            ],
+          },
+        ],
+      } as any,
+    });
+
+    const ids = new Set(out.registry.exceptions.map((e) => e.exceptionId));
+    for (const r of out.report.records) {
+      for (const id of [
+        ...r.blockingExceptionIds,
+        ...r.editorialExceptionIds,
+        ...r.warningExceptionIds,
+        ...r.relatedGroupExceptionIds,
+      ]) {
+        expect(ids.has(id)).toBe(true);
+      }
+    }
+    // every record-scope exception belongs to its record
+    for (const e of out.registry.exceptions.filter((e) => e.scope === 'record')) {
+      const rec = out.report.records.find((r) => r.sourceId === e.sourceId);
+      expect(rec).toBeTruthy();
+      const all = [
+        ...(rec?.blockingExceptionIds ?? []),
+        ...(rec?.editorialExceptionIds ?? []),
+        ...(rec?.warningExceptionIds ?? []),
+      ];
+      expect(all).toContain(e.exceptionId);
+    }
+    // group exceptions referenced by affected records
+    for (const e of out.registry.exceptions.filter((e) => e.scope === 'translation-candidate')) {
+      for (const affected of e.affectedRecords ?? []) {
+        const rec = out.report.records.find((r) => r.sourceId === affected.sourceId);
+        expect(rec?.relatedGroupExceptionIds).toContain(e.exceptionId);
+      }
+    }
   });
 
   it('keeps locale-specific exceptions and does not duplicate identical exception IDs', () => {
@@ -371,6 +562,7 @@ describe('Stage 3E-1 readiness gate', () => {
     });
     expect(out.report.totals.recordsAssessed).toBe(1);
     expect(out.registry.exceptions[0].construct).toBe('weird');
+    expect(out.registry.exceptions[0].scope).toBe('record');
   });
 
   it('does not promote ready when unresolved mandatory dependency exists', () => {

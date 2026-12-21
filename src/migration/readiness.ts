@@ -8,14 +8,28 @@ import type { TranslationResolutionReport } from './translation.js';
 
 export type ReadinessState = 'ready' | 'blocked' | 'requires-editorial-review' | 'excluded';
 export type ResolutionKind = 'automatic' | 'editorial' | 'technical' | 'editorial-or-technical';
+export type ExceptionScope = 'record' | 'translation-candidate';
 
-export interface ReadinessException {
-  exceptionId: string;
+export interface AffectedRecordRef {
   sourceId: string;
   sourcePath: string;
   contentType: 'post' | 'author';
   locale?: string;
   slug?: string;
+}
+
+export interface ReadinessException {
+  exceptionId: string;
+  scope: ExceptionScope;
+  /** Content source ID for record-scope exceptions; omitted for group-scope exceptions. */
+  sourceId?: string;
+  sourcePath: string;
+  contentType: 'post' | 'author';
+  locale?: string;
+  slug?: string;
+  /** For group-scope exceptions (e.g. translation candidates). */
+  candidateId?: string;
+  affectedRecords?: AffectedRecordRef[];
   category: string;
   severity: 'error' | 'warning' | 'info';
   construct: string;
@@ -24,8 +38,13 @@ export interface ReadinessException {
   requiredAction: string;
   resolutionKind: ResolutionKind;
   status: 'open';
+  /** Blocks standalone content import/readiness for the affected record(s). */
   blocksReadiness: boolean;
+  blocksContentReadiness: boolean;
+  /** Blocks translation relationship/linkage only (content may still be importable standalone). */
+  blocksTranslationRelationship: boolean;
   requiresEditorialReview: boolean;
+  editorialApprovalStatus: 'pending' | 'not-required';
   dependencies: string[];
   evidenceRefs: string[];
 }
@@ -37,11 +56,17 @@ export interface RecordReadiness {
   locale?: string;
   slug?: string;
   eligibility: 'eligible' | 'excluded' | 'unsupported';
+  /** Standalone content readiness (does not imply translation linkage is ready). */
   readiness: ReadinessState;
+  contentReadiness: ReadinessState;
+  translationRelationshipReadiness:
+    'not-applicable' | 'ready' | 'blocked' | 'requires-editorial-review';
+  editorialApprovalStatus: 'pending' | 'not-required';
   reasons: string[];
   blockingExceptionIds: string[];
   editorialExceptionIds: string[];
   warningExceptionIds: string[];
+  relatedGroupExceptionIds: string[];
   dependencyIds: string[];
 }
 
@@ -60,6 +85,8 @@ export interface MigrationReadinessReport {
   totals: {
     recordsAssessed: number;
     byReadiness: Record<ReadinessState, number>;
+    byContentReadiness: Record<ReadinessState, number>;
+    byTranslationRelationshipReadiness: Record<string, number>;
     byLocale: Record<string, number>;
     exceptions: number;
     exceptionsByCategory: Record<string, number>;
@@ -336,6 +363,7 @@ export function buildMigrationReadiness(input: {
       };
       pushException({
         exceptionId: exId,
+        scope: 'record',
         ...base,
         category: 'record-eligibility',
         severity: 'error',
@@ -347,17 +375,24 @@ export function buildMigrationReadiness(input: {
         resolutionKind: 'technical',
         status: 'open',
         blocksReadiness: true,
+        blocksContentReadiness: true,
+        blocksTranslationRelationship: false,
         requiresEditorialReview: false,
+        editorialApprovalStatus: 'not-required',
         dependencies: ['stage-3a-normalization'],
         evidenceRefs: ['import-plan.json', 'import-report.json'],
       });
       records.push({
         ...base,
         readiness: 'excluded',
+        contentReadiness: 'excluded',
+        translationRelationshipReadiness: 'not-applicable',
+        editorialApprovalStatus: 'not-required',
         reasons: [reason],
         blockingExceptionIds: [exId],
         editorialExceptionIds: [],
         warningExceptionIds: [],
+        relatedGroupExceptionIds: [],
         dependencyIds: ['stage-3a-normalization'],
       });
       continue;
@@ -399,6 +434,7 @@ export function buildMigrationReadiness(input: {
       ]);
       const ex: ReadinessException = {
         exceptionId,
+        scope: 'record',
         ...base,
         category: categoryForConstruct(d.construct),
         severity: d.severity,
@@ -411,13 +447,17 @@ export function buildMigrationReadiness(input: {
         resolutionKind: rule.resolutionKind,
         status: 'open',
         blocksReadiness: rule.blocksReadiness || d.severity === 'error',
+        blocksContentReadiness: rule.blocksReadiness || d.severity === 'error',
+        blocksTranslationRelationship: false,
         requiresEditorialReview: rule.requiresEditorialReview,
+        editorialApprovalStatus: rule.requiresEditorialReview ? 'pending' : 'not-required',
         dependencies: rule.dependencies ?? [],
         evidenceRefs: evidenceRefsForConstruct(d.construct),
       };
       // Escalate known conflict cases from byline report.
       if (d.construct === 'authorRef' && /status=conflict/.test(d.reason)) {
         ex.blocksReadiness = true;
+        ex.blocksContentReadiness = true;
         ex.requiresEditorialReview = true;
         ex.resolutionKind = 'editorial';
         ex.explanation =
@@ -427,13 +467,17 @@ export function buildMigrationReadiness(input: {
       recExceptionIds.push(exceptionId);
     }
 
-    const recExceptions = exceptions.filter((e) => e.sourceId === rec.sourceId);
-    const blocking = recExceptions.filter((e) => e.blocksReadiness).map((e) => e.exceptionId);
+    const recExceptions = exceptions.filter(
+      (e) => e.scope === 'record' && e.sourceId === rec.sourceId,
+    );
+    const blocking = recExceptions
+      .filter((e) => e.blocksContentReadiness)
+      .map((e) => e.exceptionId);
     const editorial = recExceptions
-      .filter((e) => e.requiresEditorialReview && !e.blocksReadiness)
+      .filter((e) => e.requiresEditorialReview && !e.blocksContentReadiness)
       .map((e) => e.exceptionId);
     const warningOnly = recExceptions
-      .filter((e) => !e.blocksReadiness && !e.requiresEditorialReview)
+      .filter((e) => !e.blocksContentReadiness && !e.requiresEditorialReview)
       .map((e) => e.exceptionId);
     const deps = [...new Set(recExceptions.flatMap((e) => e.dependencies))].sort();
     let readiness: ReadinessState = 'ready';
@@ -441,13 +485,20 @@ export function buildMigrationReadiness(input: {
     else if (editorial.length > 0 || recExceptions.length > 0)
       readiness = 'requires-editorial-review';
     const reasons = recExceptions.map((e) => `${e.construct}:${e.severity}`);
+    const editorialApprovalStatus = recExceptions.some((e) => e.requiresEditorialReview)
+      ? 'pending'
+      : 'not-required';
     records.push({
       ...base,
       readiness,
+      contentReadiness: readiness,
+      translationRelationshipReadiness: 'not-applicable',
+      editorialApprovalStatus,
       reasons: [...new Set(reasons)].sort(),
       blockingExceptionIds: blocking.sort(),
       editorialExceptionIds: editorial.sort(),
       warningExceptionIds: warningOnly.sort(),
+      relatedGroupExceptionIds: [],
       dependencyIds: deps,
     });
   }
@@ -456,6 +507,7 @@ export function buildMigrationReadiness(input: {
   for (const orphan of input.byline.orphanedProfiles ?? []) {
     const ex: ReadinessException = {
       exceptionId: stableId(['orphan-profile', orphan.sourceId, orphan.sourcePath]),
+      scope: 'record',
       sourceId: orphan.sourceId,
       sourcePath: orphan.sourcePath,
       contentType: 'author',
@@ -478,38 +530,63 @@ export function buildMigrationReadiness(input: {
       resolutionKind: 'editorial',
       status: 'open',
       blocksReadiness: false,
+      blocksContentReadiness: false,
+      blocksTranslationRelationship: false,
       requiresEditorialReview: true,
+      editorialApprovalStatus: 'pending',
       dependencies: ['byline-resolution'],
       evidenceRefs: ['byline-resolution-report.json', 'byline-mapping.json'],
     };
     pushException(ex);
+    const target = records.find((r) => r.sourceId === orphan.sourceId);
+    if (target) {
+      if (!target.editorialExceptionIds.includes(ex.exceptionId))
+        target.editorialExceptionIds.push(ex.exceptionId);
+      if (!target.reasons.includes('orphaned-author-profile:warning'))
+        target.reasons.push('orphaned-author-profile:warning');
+      target.editorialExceptionIds.sort();
+      target.reasons.sort();
+      target.dependencyIds = [...new Set([...target.dependencyIds, ...ex.dependencies])].sort();
+      if (target.contentReadiness === 'ready') {
+        target.readiness = 'requires-editorial-review';
+        target.contentReadiness = 'requires-editorial-review';
+      }
+      target.editorialApprovalStatus = 'pending';
+    }
   }
 
   // Candidate-level translation exceptions (explicit, even though per-record diagnostics exist).
   for (const cand of input.translation.candidates ?? []) {
     if (!cand) continue;
-    // Strong candidates still require explicit editorial approval before any linkage/IDs; keep as review-gated.
-    const isStrong = cand.classification === 'strong';
     const severity = cand.classification === 'conflicting' ? 'error' : 'warning';
-    const blocks = cand.classification === 'conflicting';
+    const relationshipBlocked = cand.classification === 'conflicting';
     const reason =
       cand.classification === 'conflicting'
         ? `Translation candidate ${cand.candidateId} is conflicting and must not be linked.`
         : cand.classification === 'strong'
           ? `Translation candidate ${cand.candidateId} has strong evidence but is not editorially approved; no translationOf/group IDs may be assigned.`
           : `Translation candidate ${cand.candidateId} is ${cand.classification}; requires editorial review before any linkage.`;
+    const affectedRecords: AffectedRecordRef[] = (cand.sourceRecords ?? []).map((sr) => ({
+      sourceId: sr.sourceId,
+      sourcePath: sr.sourcePath,
+      contentType: 'post',
+      locale: sr.locale,
+      slug: sr.slug,
+    }));
     const ex: ReadinessException = {
       exceptionId: stableId(['translation-candidate', cand.candidateId, cand.classification]),
-      sourceId: cand.candidateId,
-      sourcePath: cand.sourceRecords?.[0]?.sourcePath ?? '(candidate)',
+      scope: 'translation-candidate',
+      candidateId: cand.candidateId,
+      sourcePath: '(translation-candidate)',
       contentType: 'post',
       locale: (cand.localesPresent ?? []).join(','),
       slug: cand.candidateId,
+      affectedRecords,
       category: 'translation',
       severity,
       construct: 'translation-candidate-review',
       originalDiagnostic: {
-        sourcePath: cand.sourceRecords?.[0]?.sourcePath ?? '(candidate)',
+        sourcePath: cand.sourceRecords?.[0]?.sourcePath ?? '(translation-candidate)',
         construct: 'translation-candidate-review',
         severity,
         reason,
@@ -518,32 +595,54 @@ export function buildMigrationReadiness(input: {
       },
       explanation:
         cand.classification === 'conflicting'
-          ? 'Conflicting evidence means candidate locales may not be true translations; linking is unsafe.'
+          ? 'Conflicting evidence means candidate locales may not be true translations; linking is unsafe. Standalone post content may still be importable if record-level blockers are absent.'
           : cand.classification === 'strong'
-            ? 'Strong evidence exists, but approval and real destination IDs are still required; no automatic linkage.'
-            : 'Partial/missing evidence is insufficient for automatic linkage; human approval required.',
+            ? 'Strong evidence exists, but approval and real destination IDs are still required; no automatic linkage. Standalone post content readiness is separate.'
+            : 'Partial/missing evidence is insufficient for automatic linkage; human approval required. Standalone post content readiness is separate.',
       requiredAction:
         'Editorial review required. Approve/reject/defer explicitly. Never assign translationOf/group IDs without real destination IDs and approval.',
       resolutionKind: 'editorial',
       status: 'open',
-      blocksReadiness: blocks,
+      blocksReadiness: false,
+      blocksContentReadiness: false,
+      blocksTranslationRelationship: relationshipBlocked,
       requiresEditorialReview: true,
+      editorialApprovalStatus: 'pending',
       dependencies: ['translation-editorial-review', 'real-emdash-content-ids'],
       evidenceRefs: ['translation-resolution-report.json', 'translation-editorial-review.json'],
     };
     pushException(ex);
+    for (const sr of affectedRecords) {
+      const target = records.find((r) => r.sourceId === sr.sourceId);
+      if (!target) continue;
+      if (!target.relatedGroupExceptionIds.includes(ex.exceptionId))
+        target.relatedGroupExceptionIds.push(ex.exceptionId);
+      target.relatedGroupExceptionIds.sort();
+      // Translation relationship state is separate from content readiness.
+      if (relationshipBlocked) target.translationRelationshipReadiness = 'blocked';
+      else if (target.translationRelationshipReadiness !== 'blocked')
+        target.translationRelationshipReadiness = 'requires-editorial-review';
+      target.editorialApprovalStatus = 'pending';
+      target.dependencyIds = [...new Set([...target.dependencyIds, ...ex.dependencies])].sort();
+    }
   }
 
   // Final sort/determinism.
   exceptions.sort((a, b) =>
     (
-      a.sourcePath +
-      a.sourceId +
+      a.scope +
+      (a.sourcePath ?? '') +
+      (a.sourceId ?? a.candidateId ?? '') +
       a.construct +
       a.originalDiagnostic.reason +
       a.exceptionId
     ).localeCompare(
-      b.sourcePath + b.sourceId + b.construct + b.originalDiagnostic.reason + b.exceptionId,
+      b.scope +
+        (b.sourcePath ?? '') +
+        (b.sourceId ?? b.candidateId ?? '') +
+        b.construct +
+        b.originalDiagnostic.reason +
+        b.exceptionId,
     ),
   );
   records.sort((a, b) => (a.sourcePath + a.sourceId).localeCompare(b.sourcePath + b.sourceId));
@@ -573,9 +672,16 @@ export function buildMigrationReadiness(input: {
   const automaticResolution = exceptions.filter((e) => e.resolutionKind === 'automatic').length;
   const manualResolution = exceptions.length - automaticResolution;
 
+  const byTranslationRelationshipReadiness: Record<string, number> = {};
+  for (const r of records) {
+    byTranslationRelationshipReadiness[r.translationRelationshipReadiness] =
+      (byTranslationRelationshipReadiness[r.translationRelationshipReadiness] ?? 0) + 1;
+  }
   const totals = {
     recordsAssessed: records.length,
     byReadiness,
+    byContentReadiness: byReadiness,
+    byTranslationRelationshipReadiness,
     byLocale,
     exceptions: exceptions.length,
     exceptionsByCategory,
@@ -600,10 +706,11 @@ export function buildMigrationReadiness(input: {
       mediaTotals: input.media.totals,
     },
     severityPolicy: [
-      'ready: no unresolved diagnostics/exceptions and no missing mandatory destination requirements.',
-      'blocked: error-severity diagnostic, contradictory identity/evidence, or unresolved mandatory mapping that makes safe import impossible.',
-      'requires-editorial-review: no blocking contradiction, but unresolved warnings require human/technical confirmation (media retrieval/licensing, translation approval, route/date semantics, unmapped fields).',
+      'ready: no unresolved diagnostics/exceptions and no missing mandatory destination requirements for standalone content import.',
+      'blocked: error-severity diagnostic, contradictory identity/evidence, or unresolved mandatory mapping that makes safe standalone content import impossible.',
+      'requires-editorial-review: no blocking contradiction, but unresolved warnings require human/technical confirmation (media retrieval/licensing, route/date semantics, unmapped fields, byline decisions).',
       'excluded: record excluded/unsupported by Stage 3A/import plan.',
+      'Translation relationship readiness is tracked separately from standalone content readiness; conflicting/partial/unapproved translation candidates do not auto-block standalone post content import.',
       'Warnings are not auto-promoted to ready; they remain readiness exceptions until resolved or explicitly accepted with evidence.',
       'No automatic resolution performed in this stage; unresolvedDiagnosticsBefore == unresolvedDiagnosticsAfter.',
     ],
@@ -687,8 +794,16 @@ export function renderMigrationReadinessReportMd(report: MigrationReadinessRepor
   lines.push('## Recommended resolution order', '');
   for (const r of report.recommendedOrder) lines.push(`- ${r}`);
   lines.push('');
-  lines.push('## Blocked records', '');
-  const blocked = report.records.filter((r) => r.readiness === 'blocked');
+  lines.push('## Translation relationship readiness (separate from content)', '');
+  for (const [k, v] of Object.entries(report.totals.byTranslationRelationshipReadiness ?? {}).sort(
+    (a, b) => a[0].localeCompare(b[0]),
+  ))
+    lines.push(`- ${k}: ${v}`);
+  lines.push('');
+  lines.push('## Blocked records (standalone content)', '');
+  const blocked = report.records.filter(
+    (r) => r.contentReadiness === 'blocked' || r.readiness === 'blocked',
+  );
   if (blocked.length === 0) lines.push('- none');
   for (const r of blocked)
     lines.push(`- ${r.sourcePath} (${r.sourceId}) :: ${r.reasons.join(', ')}`);
@@ -711,10 +826,18 @@ export function renderMigrationExceptionsReportMd(registry: MigrationExceptionRe
   lines.push('## Exceptions', '');
   for (const e of registry.exceptions) {
     lines.push(`### ${e.exceptionId} [${e.severity}] ${e.construct}`);
-    lines.push(`- Record: ${e.sourceId} (${e.sourcePath})`);
+    lines.push(`- Scope: ${e.scope}`);
+    if (e.scope === 'record') {
+      lines.push(`- Record: ${e.sourceId} (${e.sourcePath})`);
+    } else {
+      lines.push(`- Candidate: ${e.candidateId ?? e.slug ?? 'n/a'}`);
+      lines.push(
+        `- Affected records: ${(e.affectedRecords ?? []).map((r) => `${r.sourceId} (${r.sourcePath})`).join('; ') || 'none'}`,
+      );
+    }
     lines.push(`- Category: ${e.category}`);
     lines.push(
-      `- Resolution: ${e.resolutionKind}; blocksReadiness=${e.blocksReadiness}; editorial=${e.requiresEditorialReview}`,
+      `- Resolution: ${e.resolutionKind}; blocksContentReadiness=${e.blocksContentReadiness}; blocksTranslationRelationship=${e.blocksTranslationRelationship}; editorial=${e.requiresEditorialReview}`,
     );
     lines.push(`- Reason: ${e.originalDiagnostic.reason}`);
     lines.push(`- Explanation: ${e.explanation}`);
