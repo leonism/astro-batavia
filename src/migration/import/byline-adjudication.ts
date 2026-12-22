@@ -751,7 +751,16 @@ export function validateBylineAdjudications(
           ),
         );
       }
-      if (typeof decision.authorRef === 'string' && decision.authorRef !== ref.authorRef) {
+      const postAuthorRefMismatch = !!(
+        post &&
+        typeof decision.authorRef === 'string' &&
+        decision.authorRef !== post.authorRef
+      );
+      if (
+        typeof decision.authorRef === 'string' &&
+        decision.authorRef !== ref.authorRef &&
+        !postAuthorRefMismatch
+      ) {
         diagnostics.push(
           diag(
             decision.sourcePath || '(adjudication)',
@@ -767,7 +776,16 @@ export function validateBylineAdjudications(
         const actualSlug = extractAuthorUrlSlug(actual);
         const ok =
           decision.authorURL === actual || (!!actualSlug && decision.authorURL === actualSlug);
-        if (!ok)
+        const postAuthorUrlMismatch = !!(
+          post &&
+          typeof decision.authorURL === 'string' &&
+          (() => {
+            const pa = post.authorURL;
+            const ps = extractAuthorUrlSlug(pa);
+            return !(decision.authorURL === pa || (!!ps && decision.authorURL === ps));
+          })()
+        );
+        if (!ok && !postAuthorUrlMismatch)
           diagnostics.push(
             diag(
               decision.sourcePath || '(adjudication)',

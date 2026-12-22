@@ -536,15 +536,12 @@ describe('Stage 3E-2 byline adjudication', () => {
       const exceptions = JSON.parse(
         await fs.readFile(path.join(dir, 'out', 'migration-exceptions.json'), 'utf8'),
       );
-
       expect(report.diagnostics.filter(isFatal)).toHaveLength(1);
       expect(diagnostics.filter(isFatal)).toHaveLength(1);
       expect(report.totals.errors).toBe(
         report.diagnostics.filter((d: any) => d.severity === 'error').length,
       );
-      // markdown report is summary-only; fatal error is reflected via totals (no duplicate count).
       expect(reportMd).toContain('- Errors: ' + report.totals.errors);
-
       const fatalException = (exceptions.exceptions || []).filter(
         (e: any) =>
           e.sourcePath === bad &&
@@ -553,6 +550,82 @@ describe('Stage 3E-2 byline adjudication', () => {
       );
       expect(fatalException).toHaveLength(1);
       expect(readiness.totals).toBeTruthy();
+    },
+  );
+
+  it(
+    'valid JSON with mismatched evidence fails closed once (no duplicate validation diagnostics)',
+    { timeout: 120000 },
+    async () => {
+      const { runImportPlanDryRun } = await import('./run.js');
+      const { runMigrationDryRun } = await import('../run.js');
+      const root = process.cwd();
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'byline-adj-mismatch-'));
+      const bad = path.join(dir, 'bad.json');
+      const decision = { ...baseFile('approved').decisions[0], authorRef: 'Wrong Person' };
+      await fs.writeFile(
+        bad,
+        JSON.stringify(
+          {
+            version: 1,
+            stage: '3e2-byline-adjudication',
+            generatedAt: 'deterministic',
+            decisions: [decision],
+          },
+          null,
+          2,
+        ),
+        'utf8',
+      );
+
+      const imp = await runImportPlanDryRun({
+        rootDir: root,
+        outDir: path.join(dir, 'imp'),
+        bylineAdjudicationPath: bad,
+      });
+      expect(imp.exitCode).toBe(1);
+      const impMatches = imp.report.diagnostics.filter(
+        (d: any) =>
+          d.construct === 'byline-adjudication-invalid' &&
+          String(d.reason).includes('authorRef mismatch'),
+      );
+      const bylineMatches = imp.byline.report.diagnostics.filter(
+        (d: any) =>
+          d.construct === 'byline-adjudication-invalid' &&
+          String(d.reason).includes('authorRef mismatch'),
+      );
+      expect(bylineMatches.length).toBe(1);
+      expect(impMatches).toHaveLength(0);
+
+      const mig = await runMigrationDryRun({
+        rootDir: root,
+        outDir: path.join(dir, 'mig'),
+        bylineAdjudicationPath: bad,
+      });
+      expect(mig.exitCode).toBe(1);
+      const migReport = JSON.parse(
+        await fs.readFile(path.join(dir, 'mig', 'migration-report.json'), 'utf8'),
+      );
+      const migDiag = JSON.parse(
+        await fs.readFile(path.join(dir, 'mig', 'migration-diagnostics.json'), 'utf8'),
+      );
+      const isMismatch = (d: any) =>
+        d.construct === 'byline-adjudication-invalid' &&
+        String(d.reason).includes('authorRef mismatch');
+      expect(migReport.diagnostics.filter(isMismatch)).toHaveLength(1);
+      expect(migDiag.filter(isMismatch)).toHaveLength(1);
+      const exceptions = JSON.parse(
+        await fs.readFile(path.join(dir, 'mig', 'migration-exceptions.json'), 'utf8'),
+      );
+      const exMatches = (exceptions.exceptions || []).filter(
+        (e: any) =>
+          e.construct === 'byline-adjudication-invalid' &&
+          String(e.originalDiagnostic?.reason).includes('authorRef mismatch'),
+      );
+      expect(exMatches.length).toBeLessThanOrEqual(1);
+      expect(migReport.totals.errors).toBe(
+        migReport.diagnostics.filter((d: any) => d.severity === 'error').length,
+      );
     },
   );
 });

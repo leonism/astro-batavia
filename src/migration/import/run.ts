@@ -118,11 +118,9 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     taxonomy,
     bylineAdjudications,
   });
-  // Fail closed on adjudication input/validation errors.
-  for (const d of [
-    ...adjudication.diagnostics,
-    ...bylineAdjudications.flatMap((v) => v.diagnostics),
-  ]) {
+  // Fail closed on adjudication input/parse errors.
+  // Validation diagnostics are already incorporated via byline resolution/report.
+  for (const d of adjudication.diagnostics) {
     report.diagnostics.push(d);
   }
   mediaInventory.report.importPlanImpact = mediaImpact;
@@ -299,6 +297,9 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     'utf8',
   );
 
+  const adjudicationErrorCount =
+    adjudication.diagnostics.filter((d) => d.severity === 'error').length +
+    bylineAdjudications.flatMap((v) => v.diagnostics).filter((d) => d.severity === 'error').length;
   return {
     plan,
     report,
@@ -309,7 +310,8 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     taxonomy,
     translation,
     readiness,
-    exitCode: report.diagnostics.some((d) => d.severity === 'error') ? 1 : 0,
+    exitCode:
+      report.diagnostics.some((d) => d.severity === 'error') || adjudicationErrorCount > 0 ? 1 : 0,
   };
 }
 

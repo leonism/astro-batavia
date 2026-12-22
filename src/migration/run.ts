@@ -213,14 +213,21 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     posts,
     preliminaryByline.report.postReferences,
   );
-  const adjudicationAllDiagnostics = [
-    ...adjudication.diagnostics,
-    ...bylineAdjudications.flatMap((v) => v.diagnostics),
+  const adjudicationLoadDiagnostics = [...adjudication.diagnostics];
+  // Validation diagnostics are already incorporated via byline resolution/report.
+  // Keep load/parse diagnostics in migration report artifacts (once).
+  const adjudicationValidationDiagnostics = bylineAdjudications.flatMap((v) => v.diagnostics);
+  const adjudicationReportDiagnostics = [
+    ...adjudicationLoadDiagnostics,
+    ...adjudicationValidationDiagnostics,
   ];
-  if (adjudicationAllDiagnostics.length > 0) {
-    report.diagnostics.push(...adjudicationAllDiagnostics);
-    report.totals.errors += adjudicationAllDiagnostics.filter((d) => d.severity === 'error').length;
+  if (adjudicationReportDiagnostics.length > 0) {
+    report.diagnostics.push(...adjudicationReportDiagnostics);
+    report.totals.errors += adjudicationReportDiagnostics.filter(
+      (d) => d.severity === 'error',
+    ).length;
   }
+  const adjudicationAllDiagnostics = adjudicationReportDiagnostics;
 
   // Write migration report artifacts after adjudication diagnostics are incorporated.
   await fs.writeFile(
@@ -253,9 +260,10 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     taxonomy,
     bylineAdjudications,
   });
-  // Propagate adjudication diagnostics into import report once before readiness.
-  if (adjudicationAllDiagnostics.length > 0) {
-    importReport.diagnostics.push(...adjudicationAllDiagnostics);
+  // Propagate adjudication load/parse diagnostics into import report once before readiness.
+  // Validation diagnostics are already in byline report; avoid duplicate append.
+  if (adjudicationLoadDiagnostics.length > 0) {
+    importReport.diagnostics.push(...adjudicationLoadDiagnostics);
   }
   mediaInventory.report.importPlanImpact = mediaImpact;
   const readiness = buildMigrationReadiness({
