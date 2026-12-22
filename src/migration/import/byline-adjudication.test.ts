@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { buildBylineResolution } from './byline.js';
 import {
   loadBylineAdjudicationFile,
-  normalizeBylineAdjudicationFile,
+  parseBylineAdjudicationFile,
   validateBylineAdjudications,
 } from './byline-adjudication.js';
 import type { NormalizedAuthor, NormalizedPost } from '../types.js';
@@ -46,7 +46,7 @@ function author(): NormalizedAuthor {
   } as any;
 }
 function baseFile(status: 'pending' | 'approved' | 'rejected', over: any = {}) {
-  return normalizeBylineAdjudicationFile({
+  const parsed = parseBylineAdjudicationFile({
     version: 1,
     stage: '3e2-byline-adjudication',
     generatedAt: 'deterministic',
@@ -72,6 +72,10 @@ function baseFile(status: 'pending' | 'approved' | 'rejected', over: any = {}) {
       },
     ],
   });
+  if (!parsed.file || parsed.diagnostics.some((d) => d.severity === 'error')) {
+    throw new Error('test baseFile invalid: ' + JSON.stringify(parsed.diagnostics));
+  }
+  return parsed.file;
 }
 
 describe('Stage 3E-2 byline adjudication', () => {
@@ -140,7 +144,7 @@ describe('Stage 3E-2 byline adjudication', () => {
     expect(missingRationale[0].valid).toBe(false);
 
     const contradictory = validateBylineAdjudications(
-      normalizeBylineAdjudicationFile({
+      parseBylineAdjudicationFile({
         version: 1,
         stage: '3e2-byline-adjudication',
         generatedAt: 'deterministic',
@@ -148,7 +152,7 @@ describe('Stage 3E-2 byline adjudication', () => {
           { ...baseFile('approved').decisions[0] },
           { ...baseFile('approved').decisions[0], decisionId: 'd2' },
         ],
-      }),
+      }).file!,
       [author()],
     );
     expect(
@@ -317,4 +321,170 @@ describe('Stage 3E-2 byline adjudication', () => {
     expect(out.report.totals.conflictedReferences).toBe(1);
     expect(out.report.totals.adjudicationsApprovedApplied).toBe(0);
   });
+
+  it('rejects omitted or empty evidence fields', () => {
+    const ev = evidence([post('en')]);
+    const omitted = parseBylineAdjudicationFile({
+      version: 1,
+      stage: '3e2-byline-adjudication',
+      generatedAt: 'deterministic',
+      decisions: [
+        {
+          ...baseFile('pending').decisions[0],
+          locale: undefined,
+          slug: undefined,
+          authorRef: undefined,
+          authorURL: undefined,
+        },
+      ],
+    });
+    expect(omitted.file).toBeNull();
+    expect(omitted.diagnostics.some((d) => d.reason.includes('"locale"'))).toBe(true);
+    expect(omitted.diagnostics.some((d) => d.reason.includes('"authorURL"'))).toBe(true);
+
+    const empty = parseBylineAdjudicationFile({
+      version: 1,
+      stage: '3e2-byline-adjudication',
+      generatedAt: 'deterministic',
+      decisions: [
+        {
+          ...baseFile('pending').decisions[0],
+          locale: '',
+          slug: '   ',
+          authorRef: '',
+          authorURL: '',
+        },
+      ],
+    });
+    expect(empty.file).toBeNull();
+    expect(empty.diagnostics.filter((d) => d.severity === 'error').length).toBeGreaterThanOrEqual(
+      4,
+    );
+
+    const vals = validateBylineAdjudications(
+      {
+        version: 1,
+        stage: '3e2-byline-adjudication',
+        generatedAt: 'deterministic',
+        decisions: [
+          {
+            ...baseFile('pending').decisions[0],
+            locale: '',
+            slug: '',
+            authorRef: '',
+            authorURL: '',
+          },
+        ],
+      } as any,
+      [author()],
+      ev.posts,
+      ev.refs,
+    );
+    expect(vals[0].valid).toBe(false);
+    expect(vals[0].applicable).toBe(false);
+  });
+
+  it('rejects invalid root JSON structures and invalid decisions arrays', async () => {
+    const badRoot = parseBylineAdjudicationFile([]);
+    expect(badRoot.file).toBeNull();
+    expect(badRoot.diagnostics.some((d) => d.reason.includes('root must be an object'))).toBe(true);
+
+    const badArray = parseBylineAdjudicationFile({
+      version: 1,
+      stage: '3e2-byline-adjudication',
+      generatedAt: 'deterministic',
+      decisions: {},
+    });
+    expect(badArray.file).toBeNull();
+    expect(
+      badArray.diagnostics.some((d) => d.reason.includes('"decisions" must be an array')),
+    ).toBe(true);
+
+    const badVersion = parseBylineAdjudicationFile({
+      version: 2,
+      stage: '3e2-byline-adjudication',
+      generatedAt: 'deterministic',
+      decisions: [],
+    });
+    expect(badVersion.file).toBeNull();
+
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'byline-adj-schema-'));
+    const p = path.join(dir, 'byline-adjudication.json');
+    await fs.writeFile(
+      p,
+      JSON.stringify({
+        version: 1,
+        stage: '3e2-byline-adjudication',
+        generatedAt: 'deterministic',
+        decisions: {},
+      }),
+      'utf8',
+    );
+    const loaded = await loadBylineAdjudicationFile(p, { required: true });
+    expect(loaded.file).toBeNull();
+    expect(loaded.diagnostics.some((d) => d.severity === 'error')).toBe(true);
+  });
+
+  it('rejects unsupported decision status (no silent pending coercion)', () => {
+    const parsed = parseBylineAdjudicationFile({
+      version: 1,
+      stage: '3e2-byline-adjudication',
+      generatedAt: 'deterministic',
+      decisions: [{ ...baseFile('pending').decisions[0], status: 'approved-but-not-really' }],
+    });
+    expect(parsed.file).toBeNull();
+    expect(parsed.diagnostics.some((d) => d.reason.includes('unsupported status'))).toBe(true);
+  });
+
+  it('rejects mismatched target slug/source ID pair', () => {
+    const ev = evidence([post('en')]);
+    const vals = validateBylineAdjudications(
+      baseFile('approved', {
+        targetSourceId: 'author:michael-rodriguez',
+        targetSlug: 'wrong-slug',
+      }),
+      [author()],
+      ev.posts,
+      ev.refs,
+    );
+    expect(vals[0].valid).toBe(false);
+    expect(vals[0].applicable).toBe(false);
+    expect(
+      vals[0].diagnostics.some(
+        (d) => d.construct === 'byline-adjudication-contradictory' || d.reason.includes('mismatch'),
+      ),
+    ).toBe(true);
+  });
+
+  it(
+    'propagates adjudication input errors into readiness/import status',
+    { timeout: 120000 },
+    async () => {
+      const { runImportPlanDryRun } = await import('./run.js');
+      const root = process.cwd();
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'byline-adj-run-'));
+      const bad = path.join(dir, 'bad.json');
+      await fs.writeFile(
+        bad,
+        JSON.stringify({
+          version: 1,
+          stage: '3e2-byline-adjudication',
+          generatedAt: 'deterministic',
+          decisions: {},
+        }),
+        'utf8',
+      );
+      const res = await runImportPlanDryRun({
+        rootDir: root,
+        outDir: path.join(dir, 'out'),
+        bylineAdjudicationPath: bad,
+      });
+      expect(res.exitCode).toBe(1);
+      expect(
+        res.report.diagnostics.some(
+          (d: any) => d.construct === 'byline-adjudication-input' && d.severity === 'error',
+        ),
+      ).toBe(true);
+    },
+  );
 });

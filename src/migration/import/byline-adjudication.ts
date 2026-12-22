@@ -81,43 +81,287 @@ export function emptyBylineAdjudicationFile(): BylineAdjudicationFile {
   };
 }
 
+function isObject(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+function nonEmptyString(v: unknown): v is string {
+  return typeof v === 'string' && v.trim().length > 0;
+}
+
+function asNullableString(v: unknown): string | null | undefined {
+  if (v === null) return null;
+  if (typeof v === 'string') return v;
+  return undefined;
+}
+
+function parseDecision(
+  raw: unknown,
+  index: number,
+): { decision?: BylineAdjudicationDecision; diagnostics: Diagnostic[] } {
+  const path = `(adjudication).decisions[${index}]`;
+  const diagnostics: Diagnostic[] = [];
+  if (!isObject(raw)) {
+    diagnostics.push(
+      diag(
+        path,
+        'byline-adjudication-input',
+        'error',
+        `Decision at index ${index} must be an object.`,
+        'Fix adjudication JSON schema; invalid adjudication input fails closed.',
+      ),
+    );
+    return { diagnostics };
+  }
+  const d = raw as Record<string, unknown>;
+  const status = d.status;
+  if (status !== 'pending' && status !== 'approved' && status !== 'rejected') {
+    diagnostics.push(
+      diag(
+        nonEmptyString(d.sourcePath) ? d.sourcePath : path,
+        'byline-adjudication-invalid',
+        'error',
+        `Decision ${String(d.decisionId ?? index)} has unsupported status ${JSON.stringify(status)}.`,
+        'Use pending, approved, or rejected only.',
+      ),
+    );
+  }
+  for (const field of [
+    'decisionId',
+    'conflictKind',
+    'sourcePath',
+    'sourceId',
+    'locale',
+    'slug',
+    'authorRef',
+  ] as const) {
+    if (!nonEmptyString(d[field])) {
+      diagnostics.push(
+        diag(
+          nonEmptyString(d.sourcePath) ? d.sourcePath : path,
+          'byline-adjudication-invalid',
+          'error',
+          `Decision ${String(d.decisionId ?? index)} missing/invalid required field "${field}".`,
+          'Provide explicit non-empty evidence fields.',
+        ),
+      );
+    }
+  }
+  if (!nonEmptyString(d.authorURL)) {
+    diagnostics.push(
+      diag(
+        nonEmptyString(d.sourcePath) ? d.sourcePath : path,
+        'byline-adjudication-invalid',
+        'error',
+        `Decision ${String(d.decisionId ?? index)} missing/invalid required field "authorURL".`,
+        'Provide explicit authorURL evidence (slug or full URL).',
+      ),
+    );
+  }
+  if (
+    !Array.isArray(d.candidateSourceIds) ||
+    d.candidateSourceIds.some((v) => !nonEmptyString(v))
+  ) {
+    diagnostics.push(
+      diag(
+        nonEmptyString(d.sourcePath) ? d.sourcePath : path,
+        'byline-adjudication-invalid',
+        'error',
+        `Decision ${String(d.decisionId ?? index)} has invalid candidateSourceIds.`,
+        'Provide candidateSourceIds as non-empty strings.',
+      ),
+    );
+  }
+  const targetSourceId = asNullableString(d.targetSourceId);
+  const targetSlug = asNullableString(d.targetSlug);
+  if (targetSourceId === undefined)
+    diagnostics.push(
+      diag(
+        nonEmptyString(d.sourcePath) ? d.sourcePath : path,
+        'byline-adjudication-invalid',
+        'error',
+        `Decision ${String(d.decisionId ?? index)} has invalid targetSourceId type.`,
+        'Use string or null.',
+      ),
+    );
+  if (targetSlug === undefined)
+    diagnostics.push(
+      diag(
+        nonEmptyString(d.sourcePath) ? d.sourcePath : path,
+        'byline-adjudication-invalid',
+        'error',
+        `Decision ${String(d.decisionId ?? index)} has invalid targetSlug type.`,
+        'Use string or null.',
+      ),
+    );
+  const reviewer = asNullableString(d.reviewer);
+  const rationale = asNullableString(d.rationale);
+  const decidedAt = asNullableString(d.decidedAt);
+  if (reviewer === undefined)
+    diagnostics.push(
+      diag(
+        nonEmptyString(d.sourcePath) ? d.sourcePath : path,
+        'byline-adjudication-invalid',
+        'error',
+        `Decision ${String(d.decisionId ?? index)} has invalid reviewer type.`,
+        'Use string or null.',
+      ),
+    );
+  if (rationale === undefined)
+    diagnostics.push(
+      diag(
+        nonEmptyString(d.sourcePath) ? d.sourcePath : path,
+        'byline-adjudication-invalid',
+        'error',
+        `Decision ${String(d.decisionId ?? index)} has invalid rationale type.`,
+        'Use string or null.',
+      ),
+    );
+  if (decidedAt === undefined)
+    diagnostics.push(
+      diag(
+        nonEmptyString(d.sourcePath) ? d.sourcePath : path,
+        'byline-adjudication-invalid',
+        'error',
+        `Decision ${String(d.decisionId ?? index)} has invalid decidedAt type.`,
+        'Use string or null.',
+      ),
+    );
+  if (!Array.isArray(d.evidenceRefs) || d.evidenceRefs.some((v) => !nonEmptyString(v))) {
+    diagnostics.push(
+      diag(
+        nonEmptyString(d.sourcePath) ? d.sourcePath : path,
+        'byline-adjudication-invalid',
+        'error',
+        `Decision ${String(d.decisionId ?? index)} has invalid evidenceRefs.`,
+        'Provide evidenceRefs as strings.',
+      ),
+    );
+  }
+
+  // Still return a normalized decision for reporting when possible.
+  const decision: BylineAdjudicationDecision = {
+    decisionId: String(d.decisionId ?? ''),
+    conflictKind: String(d.conflictKind ?? ''),
+    sourcePath: String(d.sourcePath ?? ''),
+    sourceId: String(d.sourceId ?? ''),
+    locale: typeof d.locale === 'string' ? d.locale : undefined,
+    slug: typeof d.slug === 'string' ? d.slug : undefined,
+    authorRef: typeof d.authorRef === 'string' ? d.authorRef : undefined,
+    authorURL:
+      typeof d.authorURL === 'string' ? d.authorURL : d.authorURL === null ? null : undefined,
+    candidateSourceIds: Array.isArray(d.candidateSourceIds)
+      ? d.candidateSourceIds
+          .filter((v): v is string => typeof v === 'string')
+          .map(String)
+          .sort()
+      : [],
+    targetSourceId: targetSourceId === undefined ? null : targetSourceId,
+    targetSlug: targetSlug === undefined ? null : targetSlug,
+    status:
+      status === 'approved' || status === 'rejected' || status === 'pending' ? status : 'pending',
+    reviewer: reviewer === undefined ? null : reviewer,
+    rationale: rationale === undefined ? null : rationale,
+    evidenceRefs: Array.isArray(d.evidenceRefs)
+      ? d.evidenceRefs
+          .filter((v): v is string => typeof v === 'string')
+          .map(String)
+          .sort()
+      : [],
+    decidedAt: decidedAt === undefined ? null : decidedAt,
+  };
+  return { decision, diagnostics };
+}
+
+/** Strict parse: invalid schema/status/types => diagnostics; no silent coercion. */
 export function normalizeBylineAdjudicationFile(input: unknown): BylineAdjudicationFile {
-  const raw = (input ?? {}) as Partial<BylineAdjudicationFile>;
-  const decisions = Array.isArray(raw.decisions) ? raw.decisions : [];
-  return {
+  const parsed = parseBylineAdjudicationFile(input);
+  if (!parsed.file) {
+    // Preserve API shape for callers; validation/load will surface diagnostics.
+    return emptyBylineAdjudicationFile();
+  }
+  return parsed.file;
+}
+
+export function parseBylineAdjudicationFile(input: unknown): {
+  file: BylineAdjudicationFile | null;
+  diagnostics: Diagnostic[];
+} {
+  const diagnostics: Diagnostic[] = [];
+  if (!isObject(input)) {
+    diagnostics.push(
+      diag(
+        '(adjudication)',
+        'byline-adjudication-input',
+        'error',
+        'Byline adjudication JSON root must be an object.',
+        'Fix adjudication JSON schema; invalid adjudication input fails closed.',
+      ),
+    );
+    return { file: null, diagnostics };
+  }
+  const raw = input as Record<string, unknown>;
+  if (raw.version !== 1)
+    diagnostics.push(
+      diag(
+        '(adjudication)',
+        'byline-adjudication-input',
+        'error',
+        `Invalid adjudication version ${JSON.stringify(raw.version)}.`,
+        'Use version 1.',
+      ),
+    );
+  if (raw.stage !== '3e2-byline-adjudication')
+    diagnostics.push(
+      diag(
+        '(adjudication)',
+        'byline-adjudication-input',
+        'error',
+        `Invalid adjudication stage ${JSON.stringify(raw.stage)}.`,
+        'Use stage "3e2-byline-adjudication".',
+      ),
+    );
+  if (raw.generatedAt !== 'deterministic')
+    diagnostics.push(
+      diag(
+        '(adjudication)',
+        'byline-adjudication-input',
+        'error',
+        `Invalid adjudication generatedAt ${JSON.stringify(raw.generatedAt)}.`,
+        'Use generatedAt "deterministic".',
+      ),
+    );
+  if (!Array.isArray(raw.decisions)) {
+    diagnostics.push(
+      diag(
+        '(adjudication)',
+        'byline-adjudication-input',
+        'error',
+        'Byline adjudication "decisions" must be an array.',
+        'Fix adjudication JSON schema; invalid adjudication input fails closed.',
+      ),
+    );
+    return { file: null, diagnostics };
+  }
+  const decisions: BylineAdjudicationDecision[] = [];
+  for (let i = 0; i < raw.decisions.length; i++) {
+    const parsed = parseDecision(raw.decisions[i], i);
+    diagnostics.push(...parsed.diagnostics);
+    if (parsed.decision) decisions.push(parsed.decision);
+  }
+  decisions.sort((a, b) =>
+    (a.sourcePath + a.sourceId + a.decisionId).localeCompare(
+      b.sourcePath + b.sourceId + b.decisionId,
+    ),
+  );
+  const hasFatal = diagnostics.some((d) => d.severity === 'error');
+  const file: BylineAdjudicationFile = {
     version: 1,
     stage: '3e2-byline-adjudication',
     generatedAt: 'deterministic',
-    decisions: decisions
-      .map((d: any) => ({
-        decisionId: String(d?.decisionId ?? ''),
-        conflictKind: String(d?.conflictKind ?? ''),
-        sourcePath: String(d?.sourcePath ?? ''),
-        sourceId: String(d?.sourceId ?? ''),
-        locale: d?.locale ?? undefined,
-        slug: d?.slug ?? undefined,
-        authorRef: d?.authorRef ?? undefined,
-        authorURL: d?.authorURL ?? null,
-        candidateSourceIds: Array.isArray(d?.candidateSourceIds)
-          ? d.candidateSourceIds.map(String).sort()
-          : [],
-        targetSourceId: d?.targetSourceId ?? null,
-        targetSlug: d?.targetSlug ?? null,
-        status:
-          d?.status === 'approved' || d?.status === 'rejected' || d?.status === 'pending'
-            ? d.status
-            : 'pending',
-        reviewer: d?.reviewer ?? null,
-        rationale: d?.rationale ?? null,
-        evidenceRefs: Array.isArray(d?.evidenceRefs) ? d.evidenceRefs.map(String).sort() : [],
-        decidedAt: d?.decidedAt ?? null,
-      }))
-      .sort((a, b) =>
-        (a.sourcePath + a.sourceId + a.decisionId).localeCompare(
-          b.sourcePath + b.sourceId + b.decisionId,
-        ),
-      ),
+    decisions,
   };
+  return { file: hasFatal ? null : file, diagnostics };
 }
 
 export async function loadBylineAdjudicationFile(
@@ -126,8 +370,8 @@ export async function loadBylineAdjudicationFile(
 ): Promise<AdjudicationLoadResult> {
   try {
     const raw = JSON.parse(await fs.readFile(filePath, 'utf8')) as unknown;
-    const file = normalizeBylineAdjudicationFile(raw);
-    return { file, path: filePath, diagnostics: [], validations: [] };
+    const parsed = parseBylineAdjudicationFile(raw);
+    return { file: parsed.file, path: filePath, diagnostics: parsed.diagnostics, validations: [] };
   } catch (err: any) {
     if (err?.code === 'ENOENT') {
       if (opts?.required) {
@@ -227,6 +471,20 @@ export function validateBylineAdjudications(
           'Specify conflict kind.',
         ),
       );
+    for (const field of ['locale', 'slug', 'authorRef', 'authorURL'] as const) {
+      const v = (decision as any)[field];
+      if (typeof v !== 'string' || v.trim().length === 0) {
+        diagnostics.push(
+          diag(
+            decision.sourcePath || '(adjudication)',
+            'byline-adjudication-invalid',
+            'error',
+            `Adjudication ${decision.decisionId || '(unknown)'} missing/invalid required evidence field "${field}".`,
+            'Provide explicit non-empty evidence fields; stale/omitted evidence must not resolve.',
+          ),
+        );
+      }
+    }
     if (seen.has(key))
       diagnostics.push(
         diag(
@@ -240,7 +498,30 @@ export function validateBylineAdjudications(
     seen.add(key);
 
     let normalizedTargetSourceId: string | null = decision.targetSourceId;
-    if (decision.targetSourceId && !known.has(decision.targetSourceId)) {
+    const targetIdPresent =
+      typeof decision.targetSourceId === 'string' && decision.targetSourceId.trim().length > 0;
+    const targetSlugPresent =
+      typeof decision.targetSlug === 'string' && decision.targetSlug.trim().length > 0;
+    if (
+      (decision.targetSourceId !== null && !targetIdPresent) ||
+      (decision.targetSlug !== null && !targetSlugPresent)
+    ) {
+      diagnostics.push(
+        diag(
+          decision.sourcePath || '(adjudication)',
+          'byline-adjudication-invalid',
+          'error',
+          `Adjudication ${decision.decisionId} has empty target identifier/slug.`,
+          'Use null or an existing target sourceId/slug pair.',
+        ),
+      );
+      normalizedTargetSourceId = null;
+    }
+    const byId = targetIdPresent ? known.get(decision.targetSourceId as string) : undefined;
+    const bySlug = targetSlugPresent
+      ? authors.find((a) => a.slug === decision.targetSlug)
+      : undefined;
+    if (targetIdPresent && !byId) {
       diagnostics.push(
         diag(
           decision.sourcePath || '(adjudication)',
@@ -252,19 +533,30 @@ export function validateBylineAdjudications(
       );
       normalizedTargetSourceId = null;
     }
-    if (decision.targetSlug) {
-      const bySlug = authors.find((a) => a.slug === decision.targetSlug);
-      if (!bySlug)
+    if (targetSlugPresent && !bySlug) {
+      diagnostics.push(
+        diag(
+          decision.sourcePath || '(adjudication)',
+          'byline-adjudication-invalid',
+          'error',
+          `Adjudication ${decision.decisionId} references nonexistent target slug ${decision.targetSlug}.`,
+          'Use an existing author slug.',
+        ),
+      );
+    }
+    if (targetIdPresent || targetSlugPresent) {
+      if (!(targetIdPresent && targetSlugPresent)) {
         diagnostics.push(
           diag(
             decision.sourcePath || '(adjudication)',
             'byline-adjudication-invalid',
             'error',
-            `Adjudication ${decision.decisionId} references nonexistent target slug ${decision.targetSlug}.`,
-            'Use an existing author slug.',
+            `Adjudication ${decision.decisionId} must provide targetSourceId and targetSlug together.`,
+            'Set both target fields to the same existing author profile, or both null.',
           ),
         );
-      if (bySlug && decision.targetSourceId && bySlug.sourceId !== decision.targetSourceId) {
+        normalizedTargetSourceId = null;
+      } else if (!byId || !bySlug || byId.sourceId !== bySlug.sourceId) {
         diagnostics.push(
           diag(
             decision.sourcePath || '(adjudication)',
@@ -274,6 +566,7 @@ export function validateBylineAdjudications(
             'Make target slug and sourceId refer to same existing profile.',
           ),
         );
+        normalizedTargetSourceId = null;
       }
     }
     if (decision.status === 'approved') {
@@ -386,7 +679,7 @@ export function validateBylineAdjudications(
             'Refresh adjudication against current source evidence.',
           ),
         );
-      if (decision.locale && decision.locale !== post.locale)
+      if (typeof decision.locale === 'string' && decision.locale !== post.locale)
         diagnostics.push(
           diag(
             decision.sourcePath || '(adjudication)',
@@ -396,7 +689,7 @@ export function validateBylineAdjudications(
             'Refresh adjudication against current source evidence.',
           ),
         );
-      if (decision.slug && decision.slug !== post.slug)
+      if (typeof decision.slug === 'string' && decision.slug !== post.slug)
         diagnostics.push(
           diag(
             decision.sourcePath || '(adjudication)',
@@ -406,7 +699,7 @@ export function validateBylineAdjudications(
             'Refresh adjudication against current source evidence.',
           ),
         );
-      if (decision.authorRef && decision.authorRef !== post.authorRef)
+      if (typeof decision.authorRef === 'string' && decision.authorRef !== post.authorRef)
         diagnostics.push(
           diag(
             decision.sourcePath || '(adjudication)',
@@ -416,7 +709,7 @@ export function validateBylineAdjudications(
             'Refresh adjudication against current source evidence.',
           ),
         );
-      if (decision.authorURL) {
+      if (typeof decision.authorURL === 'string' && decision.authorURL.trim().length > 0) {
         const actual = post.authorURL;
         const actualSlug = extractAuthorUrlSlug(actual);
         const ok =
@@ -458,7 +751,7 @@ export function validateBylineAdjudications(
           ),
         );
       }
-      if (decision.authorRef && decision.authorRef !== ref.authorRef) {
+      if (typeof decision.authorRef === 'string' && decision.authorRef !== ref.authorRef) {
         diagnostics.push(
           diag(
             decision.sourcePath || '(adjudication)',
@@ -469,7 +762,7 @@ export function validateBylineAdjudications(
           ),
         );
       }
-      if (decision.authorURL) {
+      if (typeof decision.authorURL === 'string' && decision.authorURL.trim().length > 0) {
         const actual = ref.authorURL;
         const actualSlug = extractAuthorUrlSlug(actual);
         const ok =
