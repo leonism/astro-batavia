@@ -48,6 +48,20 @@ export interface AdjudicationLoadResult {
   validations: AdjudicationValidation[];
 }
 
+function extractAuthorUrlSlug(authorURL?: string | null): string | null {
+  if (!authorURL) return null;
+  let s = authorURL.trim();
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    const parts = u.pathname.split('/').filter(Boolean);
+    s = parts.length ? parts[parts.length - 1] : '';
+  } catch {
+    const parts = s.split('/').filter(Boolean);
+    s = parts.length ? parts[parts.length - 1] : '';
+  }
+  return s ? s.trim() : null;
+}
 function diag(
   sourcePath: string,
   construct: string,
@@ -108,6 +122,7 @@ export function normalizeBylineAdjudicationFile(input: unknown): BylineAdjudicat
 
 export async function loadBylineAdjudicationFile(
   filePath: string,
+  opts?: { required?: boolean },
 ): Promise<AdjudicationLoadResult> {
   try {
     const raw = JSON.parse(await fs.readFile(filePath, 'utf8')) as unknown;
@@ -115,6 +130,22 @@ export async function loadBylineAdjudicationFile(
     return { file, path: filePath, diagnostics: [], validations: [] };
   } catch (err: any) {
     if (err?.code === 'ENOENT') {
+      if (opts?.required) {
+        return {
+          file: null,
+          path: filePath,
+          diagnostics: [
+            diag(
+              filePath,
+              'byline-adjudication-input',
+              'error',
+              `Byline adjudication file not found: ${filePath}`,
+              'Provide an existing adjudication file path or omit --byline-adjudication to use default behavior.',
+            ),
+          ],
+          validations: [],
+        };
+      }
       return { file: null, path: null, diagnostics: [], validations: [] };
     }
     return {
@@ -126,7 +157,7 @@ export async function loadBylineAdjudicationFile(
           'byline-adjudication-input',
           'error',
           `Failed to read/parse byline adjudication file: ${String(err?.message ?? err)}`,
-          'Fix adjudication JSON format or remove invalid file.',
+          'Fix adjudication JSON format or file access; invalid adjudication input fails closed.',
         ),
       ],
       validations: [],
@@ -134,9 +165,31 @@ export async function loadBylineAdjudicationFile(
   }
 }
 
+export interface AdjudicationPostEvidence {
+  sourceId: string;
+  sourcePath: string;
+  locale: string;
+  slug: string;
+  authorRef?: string;
+  authorURL?: string;
+}
+
+export interface AdjudicationRefEvidence {
+  sourceId: string;
+  sourcePath: string;
+  locale: string;
+  slug: string;
+  authorRef: string;
+  authorURL?: string;
+  candidateSourceIds: string[];
+  resolutionStatus: string;
+}
+
 export function validateBylineAdjudications(
   file: BylineAdjudicationFile | null,
   authors: NormalizedAuthor[],
+  posts?: AdjudicationPostEvidence[],
+  postRefs?: AdjudicationRefEvidence[],
 ): AdjudicationValidation[] {
   if (!file) return [];
   const known = new Map(authors.map((a) => [a.sourceId, a]));
@@ -305,6 +358,159 @@ export function validateBylineAdjudications(
             'Remove decision fields or set status explicitly with reviewer/rationale/evidence.',
           ),
         );
+      }
+    }
+
+    // Validate against actual source evidence (fail closed on mismatch/stale evidence).
+    const post = posts?.find((p) => p.sourceId === decision.sourceId);
+    const ref = postRefs?.find((r) => r.sourceId === decision.sourceId);
+    if (posts && !post) {
+      diagnostics.push(
+        diag(
+          decision.sourcePath || '(adjudication)',
+          'byline-adjudication-invalid',
+          'error',
+          `Adjudication ${decision.decisionId} references missing affected post ${decision.sourceId}.`,
+          'Refresh adjudication against current source evidence.',
+        ),
+      );
+    }
+    if (post) {
+      if (decision.sourcePath !== post.sourcePath)
+        diagnostics.push(
+          diag(
+            decision.sourcePath || '(adjudication)',
+            'byline-adjudication-invalid',
+            'error',
+            `Adjudication ${decision.decisionId} sourcePath mismatch (expected ${post.sourcePath}).`,
+            'Refresh adjudication against current source evidence.',
+          ),
+        );
+      if (decision.locale && decision.locale !== post.locale)
+        diagnostics.push(
+          diag(
+            decision.sourcePath || '(adjudication)',
+            'byline-adjudication-invalid',
+            'error',
+            `Adjudication ${decision.decisionId} locale mismatch (expected ${post.locale}).`,
+            'Refresh adjudication against current source evidence.',
+          ),
+        );
+      if (decision.slug && decision.slug !== post.slug)
+        diagnostics.push(
+          diag(
+            decision.sourcePath || '(adjudication)',
+            'byline-adjudication-invalid',
+            'error',
+            `Adjudication ${decision.decisionId} slug mismatch (expected ${post.slug}).`,
+            'Refresh adjudication against current source evidence.',
+          ),
+        );
+      if (decision.authorRef && decision.authorRef !== post.authorRef)
+        diagnostics.push(
+          diag(
+            decision.sourcePath || '(adjudication)',
+            'byline-adjudication-invalid',
+            'error',
+            `Adjudication ${decision.decisionId} authorRef mismatch (expected ${post.authorRef ?? 'n/a'}).`,
+            'Refresh adjudication against current source evidence.',
+          ),
+        );
+      if (decision.authorURL) {
+        const actual = post.authorURL;
+        const actualSlug = extractAuthorUrlSlug(actual);
+        const ok =
+          decision.authorURL === actual || (!!actualSlug && decision.authorURL === actualSlug);
+        if (!ok)
+          diagnostics.push(
+            diag(
+              decision.sourcePath || '(adjudication)',
+              'byline-adjudication-invalid',
+              'error',
+              `Adjudication ${decision.decisionId} authorURL mismatch (expected ${post.authorURL ?? 'n/a'}).`,
+              'Refresh adjudication against current source evidence.',
+            ),
+          );
+      }
+    }
+    if (postRefs && !ref) {
+      diagnostics.push(
+        diag(
+          decision.sourcePath || '(adjudication)',
+          'byline-adjudication-invalid',
+          'error',
+          `Adjudication ${decision.decisionId} has no matching byline resolver evidence for ${decision.sourceId}.`,
+          'Refresh adjudication against current byline resolution evidence.',
+        ),
+      );
+    }
+    if (ref) {
+      const expectedCandidates = [...(ref.candidateSourceIds ?? [])].sort();
+      const givenCandidates = [...(decision.candidateSourceIds ?? [])].sort();
+      if (JSON.stringify(expectedCandidates) !== JSON.stringify(givenCandidates)) {
+        diagnostics.push(
+          diag(
+            decision.sourcePath || '(adjudication)',
+            'byline-adjudication-invalid',
+            'error',
+            `Adjudication ${decision.decisionId} candidateSourceIds mismatch current resolver evidence.`,
+            'Refresh adjudication against current byline resolution evidence.',
+          ),
+        );
+      }
+      if (decision.authorRef && decision.authorRef !== ref.authorRef) {
+        diagnostics.push(
+          diag(
+            decision.sourcePath || '(adjudication)',
+            'byline-adjudication-invalid',
+            'error',
+            `Adjudication ${decision.decisionId} authorRef mismatch resolver evidence (${ref.authorRef}).`,
+            'Refresh adjudication against current source evidence.',
+          ),
+        );
+      }
+      if (decision.authorURL) {
+        const actual = ref.authorURL;
+        const actualSlug = extractAuthorUrlSlug(actual);
+        const ok =
+          decision.authorURL === actual || (!!actualSlug && decision.authorURL === actualSlug);
+        if (!ok)
+          diagnostics.push(
+            diag(
+              decision.sourcePath || '(adjudication)',
+              'byline-adjudication-invalid',
+              'error',
+              `Adjudication ${decision.decisionId} authorURL mismatch resolver evidence (${ref.authorURL ?? 'n/a'}).`,
+              'Refresh adjudication against current source evidence.',
+            ),
+          );
+      }
+      if (normalizedTargetSourceId && !ref.candidateSourceIds.includes(normalizedTargetSourceId)) {
+        diagnostics.push(
+          diag(
+            decision.sourcePath || '(adjudication)',
+            'byline-adjudication-invalid',
+            'error',
+            `Adjudication ${decision.decisionId} target ${normalizedTargetSourceId} is not a current resolver candidate for the affected record.`,
+            'Do not substitute or guess author identity; use an evidenced candidate only.',
+          ),
+        );
+        normalizedTargetSourceId = null;
+      }
+    }
+    if (normalizedTargetSourceId) {
+      const target = known.get(normalizedTargetSourceId);
+      if (!target || !/^[a-z][a-z0-9-]*$/.test(target.slug)) {
+        diagnostics.push(
+          diag(
+            decision.sourcePath || '(adjudication)',
+            'byline-adjudication-invalid',
+            'error',
+            `Adjudication ${decision.decisionId} target profile is invalid for byline mapping.`,
+            'Use an existing valid author profile.',
+          ),
+        );
+        normalizedTargetSourceId = null;
       }
     }
 

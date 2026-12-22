@@ -87,6 +87,7 @@ export interface PostBylineReference {
   locale: string;
   slug: string;
   authorRef: string;
+  authorURL?: string;
   resolutionStatus: PostReferenceStatus;
   /** True only when status is resolved and no blocking metadata conflict exists. */
   importResolvable: boolean;
@@ -544,6 +545,7 @@ export function buildBylineResolution(input: {
       locale: post.locale,
       slug: post.slug,
       authorRef: ref,
+      authorURL: post.authorURL,
       resolutionStatus: status,
       importResolvable,
       resolvedSourceIdentity: importResolvable && resolved ? authorIdentityKey(resolved) : null,

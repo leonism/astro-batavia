@@ -1,6 +1,10 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildBylineResolution } from './byline.js';
 import {
+  loadBylineAdjudicationFile,
   normalizeBylineAdjudicationFile,
   validateBylineAdjudications,
 } from './byline-adjudication.js';
@@ -185,5 +189,132 @@ describe('Stage 3E-2 byline adjudication', () => {
       adjudications: vals,
     });
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+
+  it('fails closed on malformed adjudication JSON', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'byline-adj-'));
+    const p = path.join(dir, 'byline-adjudication.json');
+    await fs.writeFile(p, '{not json', 'utf8');
+    const res = await loadBylineAdjudicationFile(p, { required: true });
+    expect(res.file).toBeNull();
+    expect(res.diagnostics.some((d) => d.severity === 'error')).toBe(true);
+    expect(res.diagnostics[0].reason).toMatch(/Failed to read\/parse/);
+  });
+
+  it('fails closed on explicit unreadable/missing adjudication path', async () => {
+    const missing = '/tmp/definitely-missing-batavia-byline-adjudication.json';
+    const res = await loadBylineAdjudicationFile(missing, { required: true });
+    expect(res.file).toBeNull();
+    expect(
+      res.diagnostics.some((d) => d.severity === 'error' && d.reason.includes('not found')),
+    ).toBe(true);
+
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'byline-adj-unreadable-'));
+    const p = path.join(dir, 'byline-adjudication.json');
+    await fs.mkdir(p); // readFile fails with EISDIR
+    const unreadable = await loadBylineAdjudicationFile(p, { required: true });
+    expect(unreadable.file).toBeNull();
+    expect(unreadable.diagnostics.some((d) => d.severity === 'error')).toBe(true);
+  });
+
+  it('tolerates genuinely missing optional default adjudication file (ENOENT only)', async () => {
+    const res = await loadBylineAdjudicationFile('/tmp/missing-optional-batavia-byline.json');
+    expect(res.file).toBeNull();
+    expect(res.diagnostics).toEqual([]);
+  });
+
+  function evidence(posts: NormalizedPost[]) {
+    const preliminary = buildBylineResolution({ posts, authors: [author()], adjudications: [] });
+    return { posts, refs: preliminary.report.postReferences };
+  }
+
+  it('invalidates adjudication when affected post is missing/stale', () => {
+    const ev = evidence([post('en')]);
+    const missingPost = validateBylineAdjudications(
+      baseFile('approved', { sourceId: 'post:en:missing' }),
+      [author()],
+      ev.posts,
+      ev.refs,
+    );
+    expect(missingPost[0].valid).toBe(false);
+    expect(missingPost[0].applicable).toBe(false);
+    expect(missingPost[0].diagnostics.some((d) => d.reason.includes('missing affected post'))).toBe(
+      true,
+    );
+
+    const staleLocale = validateBylineAdjudications(
+      baseFile('approved', { locale: 'es' }),
+      [author()],
+      ev.posts,
+      ev.refs,
+    );
+    expect(staleLocale[0].valid).toBe(false);
+    expect(staleLocale[0].diagnostics.some((d) => d.reason.includes('locale mismatch'))).toBe(true);
+
+    const staleSlug = validateBylineAdjudications(
+      baseFile('approved', { slug: 'en/blog/other' }),
+      [author()],
+      ev.posts,
+      ev.refs,
+    );
+    expect(staleSlug[0].valid).toBe(false);
+    expect(staleSlug[0].diagnostics.some((d) => d.reason.includes('slug mismatch'))).toBe(true);
+  });
+
+  it('invalidates adjudication on changed authorRef/authorURL/candidates', () => {
+    const ev = evidence([post('en')]);
+    const changedRef = validateBylineAdjudications(
+      baseFile('approved', { authorRef: 'Different Person' }),
+      [author()],
+      ev.posts,
+      ev.refs,
+    );
+    expect(changedRef[0].valid).toBe(false);
+    expect(changedRef[0].diagnostics.some((d) => d.reason.includes('authorRef mismatch'))).toBe(
+      true,
+    );
+
+    const changedUrl = validateBylineAdjudications(
+      baseFile('approved', { authorURL: 'michael-rodriguez' }),
+      [author()],
+      ev.posts,
+      ev.refs,
+    );
+    expect(changedUrl[0].valid).toBe(false);
+    expect(changedUrl[0].diagnostics.some((d) => d.reason.includes('authorURL mismatch'))).toBe(
+      true,
+    );
+
+    const changedCandidates = validateBylineAdjudications(
+      baseFile('approved', { candidateSourceIds: ['author:michael-rodriguez', 'author:other'] }),
+      [author()],
+      ev.posts,
+      ev.refs,
+    );
+    expect(changedCandidates[0].valid).toBe(false);
+    expect(
+      changedCandidates[0].diagnostics.some((d) =>
+        d.reason.includes('candidateSourceIds mismatch'),
+      ),
+    ).toBe(true);
+  });
+
+  it('invalid target author never resolves', () => {
+    const ev = evidence([post('en')]);
+    const vals = validateBylineAdjudications(
+      baseFile('approved', { targetSourceId: 'author:ghost', targetSlug: 'ghost' }),
+      [author()],
+      ev.posts,
+      ev.refs,
+    );
+    expect(vals[0].valid).toBe(false);
+    expect(vals[0].applicable).toBe(false);
+    const out = buildBylineResolution({
+      posts: [post('en')],
+      authors: [author()],
+      adjudications: vals,
+    });
+    expect(out.report.totals.conflictedReferences).toBe(1);
+    expect(out.report.totals.adjudicationsApprovedApplied).toBe(0);
   });
 });

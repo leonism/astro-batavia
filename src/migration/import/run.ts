@@ -12,7 +12,7 @@ import type { NormalizedAuthor, NormalizedPost } from '../types.js';
 import { stableStringify } from '../utils.js';
 import { buildImportPlan } from './adapter.js';
 import { buildMappingReport, renderMappingReportMd } from './mapping-report.js';
-import { renderBylineResolutionReportMd } from './byline.js';
+import { buildBylineResolution, renderBylineResolutionReportMd } from './byline.js';
 import {
   loadBylineAdjudicationFile,
   validateBylineAdjudications,
@@ -98,12 +98,16 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
   const adjudicationPath =
     opts.bylineAdjudicationPath ??
     path.join(opts.rootDir, 'src/migration/adjudication/byline-adjudication.json');
-  let adjudication = await loadBylineAdjudicationFile(adjudicationPath);
-  if (!adjudication.file && adjudication.diagnostics.some((d) => /ENOENT/.test(d.reason))) {
-    // No adjudication input supplied: backward-compatible default.
-    adjudication = { file: null, path: null, diagnostics: [], validations: [] };
-  }
-  const bylineAdjudications = validateBylineAdjudications(adjudication.file, authors);
+  const adjudication = await loadBylineAdjudicationFile(adjudicationPath, {
+    required: !!opts.bylineAdjudicationPath,
+  });
+  const preliminaryByline = buildBylineResolution({ posts, authors, adjudications: [] });
+  const bylineAdjudications = validateBylineAdjudications(
+    adjudication.file,
+    authors,
+    posts,
+    preliminaryByline.report.postReferences,
+  );
 
   const { plan, report, byline, mediaImpact } = buildImportPlan({
     manifest: manifest2,
@@ -114,6 +118,13 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     taxonomy,
     bylineAdjudications,
   });
+  // Fail closed on adjudication input/validation errors.
+  for (const d of [
+    ...adjudication.diagnostics,
+    ...bylineAdjudications.flatMap((v) => v.diagnostics),
+  ]) {
+    report.diagnostics.push(d);
+  }
   mediaInventory.report.importPlanImpact = mediaImpact;
   const readiness = buildMigrationReadiness({
     importPlan: plan,
@@ -260,6 +271,12 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     stableStringify(translation.editorialReview) + '\n',
     'utf8',
   );
+  // Propagate adjudication input load failures (fail closed).
+  if (adjudication.diagnostics.length > 0) {
+    report.diagnostics.push(...adjudication.diagnostics);
+    report.totals.unresolvedFields += adjudication.diagnostics.length;
+  }
+
   // Stage 3E-1 readiness gate + exception registry (offline).
   await fs.writeFile(
     path.join(opts.outDir, 'migration-readiness.json'),

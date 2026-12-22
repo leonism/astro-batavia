@@ -7,6 +7,7 @@ import { buildMediaInventory, renderMediaInventoryReportMd } from './media.js';
 import { buildTaxonomyResolution, renderTaxonomyResolutionReportMd } from './taxonomy.js';
 import { buildTranslationResolution, renderTranslationResolutionReportMd } from './translation.js';
 import { buildImportPlan } from './import/adapter.js';
+import { buildBylineResolution } from './import/byline.js';
 import {
   loadBylineAdjudicationFile,
   validateBylineAdjudications,
@@ -31,6 +32,7 @@ export interface RunOptions {
   outDir: string;
   blogDir?: string;
   authorsDir?: string;
+  bylineAdjudicationPath?: string;
 }
 
 export interface RunResult {
@@ -216,8 +218,24 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
   const adjudicationPath =
     opts.bylineAdjudicationPath ??
     path.join(opts.rootDir, 'src/migration/adjudication/byline-adjudication.json');
-  const adjudication = await loadBylineAdjudicationFile(adjudicationPath);
-  const bylineAdjudications = validateBylineAdjudications(adjudication.file, authors);
+  const adjudication = await loadBylineAdjudicationFile(adjudicationPath, {
+    required: !!opts.bylineAdjudicationPath,
+  });
+  const preliminaryByline = buildBylineResolution({ posts, authors, adjudications: [] });
+  const bylineAdjudications = validateBylineAdjudications(
+    adjudication.file,
+    authors,
+    posts,
+    preliminaryByline.report.postReferences,
+  );
+  const adjudicationAllDiagnostics = [
+    ...adjudication.diagnostics,
+    ...bylineAdjudications.flatMap((v) => v.diagnostics),
+  ];
+  if (adjudicationAllDiagnostics.length > 0) {
+    report.diagnostics.push(...adjudicationAllDiagnostics);
+    report.totals.errors += adjudicationAllDiagnostics.filter((d) => d.severity === 'error').length;
+  }
 
   const {
     plan,
@@ -280,7 +298,11 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     );
   }
 
-  const exitCode = report.totals.invalid > 0 || report.totals.blocked > 0 ? 1 : 0;
+  const adjudicationErrorCount = adjudicationAllDiagnostics.filter(
+    (d) => d.severity === 'error',
+  ).length;
+  const exitCode =
+    report.totals.invalid > 0 || report.totals.blocked > 0 || adjudicationErrorCount > 0 ? 1 : 0;
   return { manifest, report, mediaInventory, taxonomy, translation, readiness, exitCode };
 }
 
