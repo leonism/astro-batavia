@@ -8,12 +8,12 @@ import type { TranslationResolutionReport } from './translation.js';
 
 export type ReadinessState = 'ready' | 'blocked' | 'requires-editorial-review' | 'excluded';
 export type ResolutionKind = 'automatic' | 'editorial' | 'technical' | 'editorial-or-technical';
-export type ExceptionScope = 'record' | 'translation-candidate';
+export type ExceptionScope = 'record' | 'translation-candidate' | 'file';
 
 export interface AffectedRecordRef {
   sourceId: string;
   sourcePath: string;
-  contentType: 'post' | 'author';
+  contentType?: 'post' | 'author';
   locale?: string;
   slug?: string;
 }
@@ -24,7 +24,7 @@ export interface ReadinessException {
   /** Content source ID for record-scope exceptions; omitted for group-scope exceptions. */
   sourceId?: string;
   sourcePath: string;
-  contentType: 'post' | 'author';
+  contentType?: 'post' | 'author';
   locale?: string;
   slug?: string;
   /** For group-scope exceptions (e.g. translation candidates). */
@@ -553,6 +553,40 @@ export function buildMigrationReadiness(input: {
       }
       target.editorialApprovalStatus = 'pending';
     }
+  }
+
+  // Fatal adjudication input/schema errors must be visible in exception registry.
+  for (const d of input.importReport.diagnostics ?? []) {
+    if (d.construct !== 'byline-adjudication-input' || d.severity !== 'error') continue;
+    const exceptionId = stableId([
+      d.sourcePath,
+      d.construct,
+      d.severity,
+      d.reason,
+      d.remediation ?? '',
+    ]);
+    pushException({
+      exceptionId,
+      scope: 'file',
+      sourcePath: d.sourcePath,
+      category: 'other',
+      severity: 'error',
+      construct: d.construct,
+      originalDiagnostic: d,
+      explanation:
+        'Adjudication input is invalid or unreadable; byline adjudication cannot be trusted.',
+      requiredAction:
+        d.remediation || 'Fix adjudication input file/path/schema before migration/import.',
+      resolutionKind: 'technical',
+      status: 'open',
+      blocksReadiness: true,
+      blocksContentReadiness: true,
+      blocksTranslationRelationship: false,
+      requiresEditorialReview: false,
+      editorialApprovalStatus: 'not-required',
+      dependencies: ['byline-resolution'],
+      evidenceRefs: ['byline-resolution-report.json'],
+    });
   }
 
   // Candidate-level translation exceptions (explicit, even though per-record diagnostics exist).

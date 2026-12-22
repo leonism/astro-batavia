@@ -113,16 +113,6 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     'utf8',
   );
   await fs.writeFile(
-    path.join(opts.outDir, 'migration-report.json'),
-    stableStringify(report) + '\n',
-    'utf8',
-  );
-  await fs.writeFile(
-    path.join(opts.outDir, 'migration-diagnostics.json'),
-    stableStringify(report.diagnostics) + '\n',
-    'utf8',
-  );
-  await fs.writeFile(
     path.join(opts.outDir, 'migration-media.json'),
     stableStringify(report.media) + '\n',
     'utf8',
@@ -130,11 +120,6 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
   await fs.writeFile(
     path.join(opts.outDir, 'migration-translation-candidates.json'),
     stableStringify(report.translationCandidates) + '\n',
-    'utf8',
-  );
-  await fs.writeFile(
-    path.join(opts.outDir, 'migration-report.md'),
-    renderMarkdownReport(report) + '\n',
     'utf8',
   );
   await fs.writeFile(
@@ -214,7 +199,7 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     'utf8',
   );
 
-  // Stage 3E-1 readiness gate + exception registry (offline, deterministic).
+  // Stage 3E-1 adjudication (fail-closed): load/validate before final report artifacts.
   const adjudicationPath =
     opts.bylineAdjudicationPath ??
     path.join(opts.rootDir, 'src/migration/adjudication/byline-adjudication.json');
@@ -237,6 +222,23 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     report.totals.errors += adjudicationAllDiagnostics.filter((d) => d.severity === 'error').length;
   }
 
+  // Write migration report artifacts after adjudication diagnostics are incorporated.
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-report.json'),
+    stableStringify(report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-diagnostics.json'),
+    stableStringify(report.diagnostics) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-report.md'),
+    renderMarkdownReport(report) + '\n',
+    'utf8',
+  );
+
   const {
     plan,
     report: importReport,
@@ -251,6 +253,10 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     taxonomy,
     bylineAdjudications,
   });
+  // Propagate adjudication diagnostics into import report once before readiness.
+  if (adjudicationAllDiagnostics.length > 0) {
+    importReport.diagnostics.push(...adjudicationAllDiagnostics);
+  }
   mediaInventory.report.importPlanImpact = mediaImpact;
   const readiness = buildMigrationReadiness({
     importPlan: plan,

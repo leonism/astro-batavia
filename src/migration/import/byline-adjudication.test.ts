@@ -503,4 +503,56 @@ describe('Stage 3E-2 byline adjudication', () => {
       expect(readiness.totals.recordsAssessed).toBe(89);
     },
   );
+
+  it(
+    'migration dry-run fails closed on malformed adjudication and records diagnostic once across artifacts',
+    { timeout: 120000 },
+    async () => {
+      const { runMigrationDryRun } = await import('../run.js');
+      const root = process.cwd();
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'byline-adj-mig-run-'));
+      const bad = path.join(dir, 'bad.json');
+      await fs.writeFile(bad, '{not json', 'utf8');
+      const res = await runMigrationDryRun({
+        rootDir: root,
+        outDir: path.join(dir, 'out'),
+        bylineAdjudicationPath: bad,
+      });
+      expect(res.exitCode).toBe(1);
+      const isFatal = (d: any) =>
+        d.construct === 'byline-adjudication-input' &&
+        d.severity === 'error' &&
+        String(d.reason).includes('Failed to read/parse');
+      const report = JSON.parse(
+        await fs.readFile(path.join(dir, 'out', 'migration-report.json'), 'utf8'),
+      );
+      const diagnostics = JSON.parse(
+        await fs.readFile(path.join(dir, 'out', 'migration-diagnostics.json'), 'utf8'),
+      );
+      const reportMd = await fs.readFile(path.join(dir, 'out', 'migration-report.md'), 'utf8');
+      const readiness = JSON.parse(
+        await fs.readFile(path.join(dir, 'out', 'migration-readiness-report.json'), 'utf8'),
+      );
+      const exceptions = JSON.parse(
+        await fs.readFile(path.join(dir, 'out', 'migration-exceptions.json'), 'utf8'),
+      );
+
+      expect(report.diagnostics.filter(isFatal)).toHaveLength(1);
+      expect(diagnostics.filter(isFatal)).toHaveLength(1);
+      expect(report.totals.errors).toBe(
+        report.diagnostics.filter((d: any) => d.severity === 'error').length,
+      );
+      // markdown report is summary-only; fatal error is reflected via totals (no duplicate count).
+      expect(reportMd).toContain('- Errors: ' + report.totals.errors);
+
+      const fatalException = (exceptions.exceptions || []).filter(
+        (e: any) =>
+          e.sourcePath === bad &&
+          e.construct === 'byline-adjudication-input' &&
+          String(e.originalDiagnostic?.reason).includes('Failed to read/parse'),
+      );
+      expect(fatalException).toHaveLength(1);
+      expect(readiness.totals).toBeTruthy();
+    },
+  );
 });
