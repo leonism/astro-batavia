@@ -123,6 +123,18 @@ function stableId(parts: string[]): string {
   return `exc:${sha256(parts.join('|')).slice(0, 16)}`;
 }
 
+function diagnosticIdentity(d: Diagnostic): string {
+  return JSON.stringify([
+    d.sourcePath,
+    d.locale,
+    d.slug,
+    d.construct,
+    d.severity,
+    d.reason,
+    d.remediation,
+  ]);
+}
+
 type Rule = {
   blocksReadiness: boolean;
   requiresEditorialReview: boolean;
@@ -324,6 +336,42 @@ export function buildMigrationReadiness(input: {
     exceptions.push(ex);
   };
 
+  const isAdjudicationValidationDiagnostic = (d: Diagnostic) =>
+    d.construct.startsWith('byline-adjudication-') && d.construct !== 'byline-adjudication-input';
+
+  const planRecords = input.importPlan.records ?? [];
+  const adjudications = input.byline.adjudications ?? [];
+  const validationDiagsByRecord = new Map<string, Diagnostic[]>();
+  const unmatchedValidationDiags: Diagnostic[] = [];
+  for (const d of (input.byline.diagnostics ?? []).filter(isAdjudicationValidationDiagnostic)) {
+    const matchingValidation = adjudications.find((v) =>
+      (v.diagnostics ?? []).some((vd) => diagnosticIdentity(vd) === diagnosticIdentity(d)),
+    );
+    const recordById = matchingValidation
+      ? planRecords.find((r) => r.sourceId === matchingValidation.decision.sourceId)
+      : undefined;
+    const recordByPath = planRecords.filter((r) => r.sourcePath === d.sourcePath);
+    const target =
+      recordById ??
+      (recordByPath.length === 1
+        ? recordByPath[0]
+        : recordByPath.find((r) => {
+            const locale = (r.preserved.locale as string | undefined) ?? (r.payload as any)?.locale;
+            const slug =
+              (r.preserved.sourceSlugFull as string | undefined) ?? (r.payload as any)?.slug;
+            return (!d.locale || d.locale === locale) && (!d.slug || d.slug === slug);
+          }));
+    if (!target) {
+      unmatchedValidationDiags.push(d);
+      continue;
+    }
+    const list = validationDiagsByRecord.get(target.sourceId) ?? [];
+    if (!list.some((existing) => diagnosticIdentity(existing) === diagnosticIdentity(d))) {
+      list.push(d);
+      validationDiagsByRecord.set(target.sourceId, list);
+    }
+  }
+
   const reportDiagByRecord = new Map<string, Diagnostic[]>();
   for (const d of input.importReport.diagnostics ?? []) {
     const keys = [
@@ -420,6 +468,15 @@ export function buildMigrationReadiness(input: {
         ) {
           unresolved.push(d);
         }
+      }
+    }
+    for (const d of validationDiagsByRecord.get(rec.sourceId) ?? []) {
+      if (
+        !unresolved.some(
+          (u) => u.construct === d.construct && u.reason === d.reason && u.severity === d.severity,
+        )
+      ) {
+        unresolved.push(d);
       }
     }
     for (const d of unresolved) {
@@ -585,6 +642,40 @@ export function buildMigrationReadiness(input: {
       requiresEditorialReview: false,
       editorialApprovalStatus: 'not-required',
       dependencies: ['byline-resolution'],
+      evidenceRefs: ['byline-resolution-report.json'],
+    });
+  }
+
+  // Validation diagnostics that cannot be tied to a planned record still fail closed.
+  for (const d of unmatchedValidationDiags) {
+    const exceptionId = stableId([
+      d.sourcePath,
+      d.construct,
+      d.severity,
+      d.reason,
+      d.remediation ?? '',
+    ]);
+    const rule = defaultRule(d.construct, d.severity);
+    pushException({
+      exceptionId,
+      scope: 'file',
+      sourcePath: d.sourcePath,
+      category: categoryForConstruct(d.construct),
+      severity: d.severity,
+      construct: d.construct,
+      originalDiagnostic: d,
+      explanation: rule.explanation,
+      requiredAction: d.remediation
+        ? `${rule.requiredAction} Remediation: ${d.remediation}`
+        : rule.requiredAction,
+      resolutionKind: rule.resolutionKind,
+      status: 'open',
+      blocksReadiness: rule.blocksReadiness || d.severity === 'error',
+      blocksContentReadiness: rule.blocksReadiness || d.severity === 'error',
+      blocksTranslationRelationship: false,
+      requiresEditorialReview: rule.requiresEditorialReview,
+      editorialApprovalStatus: rule.requiresEditorialReview ? 'pending' : 'not-required',
+      dependencies: rule.dependencies ?? [],
       evidenceRefs: ['byline-resolution-report.json'],
     });
   }

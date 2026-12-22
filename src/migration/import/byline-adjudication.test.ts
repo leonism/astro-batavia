@@ -596,6 +596,22 @@ describe('Stage 3E-2 byline adjudication', () => {
       );
       expect(bylineMatches.length).toBe(1);
       expect(impMatches).toHaveLength(0);
+      const impReadinessReport = JSON.parse(
+        await fs.readFile(path.join(dir, 'imp', 'migration-readiness-report.json'), 'utf8'),
+      );
+      const impExceptions = JSON.parse(
+        await fs.readFile(path.join(dir, 'imp', 'migration-exceptions.json'), 'utf8'),
+      );
+      const isMismatch = (d: any) =>
+        d.construct === 'byline-adjudication-invalid' &&
+        String(d.reason).includes('authorRef mismatch');
+      const impExMatches = (impExceptions.exceptions || []).filter(
+        (e: any) =>
+          e.construct === 'byline-adjudication-invalid' &&
+          String(e.originalDiagnostic?.reason).includes('authorRef mismatch'),
+      );
+      expect(impExMatches).toHaveLength(1);
+      expect(impReadinessReport.totals.exceptions).toBe(impExceptions.exceptions.length);
 
       const mig = await runMigrationDryRun({
         rootDir: root,
@@ -609,9 +625,6 @@ describe('Stage 3E-2 byline adjudication', () => {
       const migDiag = JSON.parse(
         await fs.readFile(path.join(dir, 'mig', 'migration-diagnostics.json'), 'utf8'),
       );
-      const isMismatch = (d: any) =>
-        d.construct === 'byline-adjudication-invalid' &&
-        String(d.reason).includes('authorRef mismatch');
       expect(migReport.diagnostics.filter(isMismatch)).toHaveLength(1);
       expect(migDiag.filter(isMismatch)).toHaveLength(1);
       const exceptions = JSON.parse(
@@ -622,7 +635,23 @@ describe('Stage 3E-2 byline adjudication', () => {
           e.construct === 'byline-adjudication-invalid' &&
           String(e.originalDiagnostic?.reason).includes('authorRef mismatch'),
       );
-      expect(exMatches.length).toBeLessThanOrEqual(1);
+      expect(exMatches).toHaveLength(1);
+      const ex = exMatches[0];
+      expect(ex.scope).toBe('record');
+      expect(ex.sourceId).toBe('post:en:en/blog/future-of-artificial-intelligence');
+      expect(ex.sourcePath).toBe('src/content/blog/en/future-of-artificial-intelligence.mdx');
+      expect(ex.originalDiagnostic).toEqual(bylineMatches[0]);
+      const migReadinessReport = JSON.parse(
+        await fs.readFile(path.join(dir, 'mig', 'migration-readiness-report.json'), 'utf8'),
+      );
+      expect(migReadinessReport.totals.exceptions).toBe(exceptions.exceptions.length);
+      expect(exceptions.totals.exceptions).toBe(exceptions.exceptions.length);
+      const affectedRecord = migReadinessReport.records.find(
+        (r: any) => r.sourceId === ex.sourceId,
+      );
+      expect(affectedRecord).toBeTruthy();
+      expect(affectedRecord.blockingExceptionIds).toContain(ex.exceptionId);
+      expect(affectedRecord.contentReadiness).toBe('blocked');
       expect(migReport.totals.errors).toBe(
         migReport.diagnostics.filter((d: any) => d.severity === 'error').length,
       );

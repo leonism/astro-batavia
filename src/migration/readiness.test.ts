@@ -223,6 +223,39 @@ describe('Stage 3E-1 readiness gate', () => {
     expect(out.registry.exceptions[0].originalDiagnostic.reason).toBe('original reason');
   });
 
+  it('records byline adjudication validation diagnostics once on the affected record', () => {
+    const validationDiag = diag(
+      'byline-adjudication-invalid',
+      'error',
+      'Adjudication d1 authorRef mismatch (expected X).',
+    );
+    const plan = basePlan([rec({})]);
+    const importReport = baseImportReport(plan.records, 0);
+    importReport.diagnostics.push(validationDiag);
+    const out = buildMigrationReadiness({
+      importPlan: plan,
+      importReport,
+      byline: {
+        ...byline,
+        diagnostics: [validationDiag, { ...validationDiag }],
+      } as any,
+      taxonomy,
+      translation,
+      media,
+    });
+    const matches = out.registry.exceptions.filter(
+      (e) =>
+        e.construct === 'byline-adjudication-invalid' &&
+        e.originalDiagnostic.reason.includes('authorRef mismatch'),
+    );
+    expect(matches).toHaveLength(1);
+    expect(matches[0].scope).toBe('record');
+    expect(matches[0].sourceId).toBe('post:en:one');
+    expect(out.report.totals.exceptions).toBe(1);
+    expect(out.report.records[0].blockingExceptionIds).toContain(matches[0].exceptionId);
+    expect(out.report.records[0].contentReadiness).toBe('blocked');
+  });
+
   it('includes orphaned profile and conflicting/partial/strong translation candidates as explicit exceptions', () => {
     const plan = basePlan([
       rec({
