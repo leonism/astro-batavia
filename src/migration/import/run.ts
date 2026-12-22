@@ -271,11 +271,6 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     stableStringify(translation.editorialReview) + '\n',
     'utf8',
   );
-  // Propagate adjudication input load failures (fail closed).
-  if (adjudication.diagnostics.length > 0) {
-    report.diagnostics.push(...adjudication.diagnostics);
-    report.totals.unresolvedFields += adjudication.diagnostics.length;
-  }
 
   // Stage 3E-1 readiness gate + exception registry (offline).
   await fs.writeFile(

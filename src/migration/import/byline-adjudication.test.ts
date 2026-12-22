@@ -457,7 +457,7 @@ describe('Stage 3E-2 byline adjudication', () => {
   });
 
   it(
-    'propagates adjudication input errors into readiness/import status',
+    'propagates adjudication input errors into readiness/import status once (no double-count)',
     { timeout: 120000 },
     async () => {
       const { runImportPlanDryRun } = await import('./run.js');
@@ -480,11 +480,27 @@ describe('Stage 3E-2 byline adjudication', () => {
         bylineAdjudicationPath: bad,
       });
       expect(res.exitCode).toBe(1);
-      expect(
-        res.report.diagnostics.some(
-          (d: any) => d.construct === 'byline-adjudication-input' && d.severity === 'error',
-        ),
-      ).toBe(true);
+      const matching = res.report.diagnostics.filter(
+        (d: any) =>
+          d.construct === 'byline-adjudication-input' &&
+          d.severity === 'error' &&
+          String(d.reason).includes('decisions'),
+      );
+      expect(matching).toHaveLength(1);
+      const readiness = JSON.parse(
+        await fs.readFile(path.join(dir, 'out', 'migration-readiness-report.json'), 'utf8'),
+      );
+      const importReport = JSON.parse(
+        await fs.readFile(path.join(dir, 'out', 'import-report.json'), 'utf8'),
+      );
+      const importMatching = (importReport.diagnostics || []).filter(
+        (d: any) =>
+          d.construct === 'byline-adjudication-input' &&
+          d.severity === 'error' &&
+          String(d.reason).includes('decisions'),
+      );
+      expect(importMatching).toHaveLength(1);
+      expect(readiness.totals.recordsAssessed).toBe(89);
     },
   );
 });
