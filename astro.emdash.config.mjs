@@ -45,7 +45,10 @@ export default defineConfig({
   ],
   integrations: [
     mdx(),
-    sitemap({ i18n: { defaultLocale: 'en', locales: { en: 'en-US', es: 'es-ES', ja: 'ja-JP' } } }),
+    sitemap({
+      filter: (page) => !page.includes('/_emdash/'),
+      i18n: { defaultLocale: 'en', locales: { en: 'en-US', es: 'es-ES', ja: 'ja-JP' } },
+    }),
     partytown({ config: { forward: ['dataLayer.push'], debug: false } }),
     react(),
     emdash({ database: d1({ binding: 'DB' }), storage: r2({ binding: 'MEDIA' }) }),
