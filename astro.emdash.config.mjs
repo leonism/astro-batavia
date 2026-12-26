@@ -42,7 +42,7 @@ export default defineConfig({
   i18n: {
     defaultLocale: 'en',
     locales: ['en', 'es', 'ja'],
-    routing: { prefixDefaultLocale: true },
+    routing: { prefixDefaultLocale: false },
   },
   markdown: {
     shikiConfig: { themes: { light: 'github-dark', dark: 'github-dark' }, wrap: true },
