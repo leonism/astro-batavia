@@ -13,6 +13,7 @@ on:
       - "scripts/emdash-staging-*.mjs"
       - "package.json"
       - "package-lock.json"
+      - ".prettierrc"
       - ".github/workflows/emdash-stage-2b-staging.yml"
   pull_request:
     branches:
