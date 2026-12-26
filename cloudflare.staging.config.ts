@@ -1,4 +1,4 @@
-import { bindings, defineConfig, exports } from 'cf/config';
+import { bindings, defineConfig, exports, triggers } from 'cf/config';
 
 // Staging-only. Never use these bindings for production.
 export default defineConfig({
@@ -19,6 +19,7 @@ export default defineConfig({
       traces: { enabled: false },
     },
     entrypoint: './src/worker.ts',
+    triggers: [triggers.scheduled({ schedule: '* * * * *' })],
     env: {
       DB: bindings.d1({ name: 'astro-batavia-staging' }),
       MEDIA: bindings.r2({ name: 'astro-batavia-staging-media' }),
