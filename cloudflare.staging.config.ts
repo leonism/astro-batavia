@@ -6,6 +6,18 @@ export default defineConfig({
     name: 'astro-batavia-staging',
     compatibilityDate: '2026-12-26',
     compatibilityFlags: ['nodejs_compat'],
+    observability: {
+      enabled: true,
+      headSamplingRate: 1,
+      redactQueryString: true,
+      logs: {
+        enabled: true,
+        headSamplingRate: 1,
+        invocationLogs: true,
+        persist: true,
+      },
+      traces: { enabled: false },
+    },
     entrypoint: './src/worker.ts',
     env: {
       DB: bindings.d1({ name: 'astro-batavia-staging' }),
