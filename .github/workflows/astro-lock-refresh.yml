@@ -21,7 +21,8 @@ jobs:
         run: |
           for file in package.json package-lock.json; do
             echo "PACKAGE_FILE=$file"
-            base64 -w0 "$file"
-            echo
+            base64 -w0 "$file" | fold -w 40000 | while IFS= read -r chunk; do
+              echo "PACKAGE_CHUNK=$chunk"
+            done
             echo "PACKAGE_FILE_END"
           done
