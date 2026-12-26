@@ -6,7 +6,8 @@
 // Core Site Data
 export const SITE_TITLE = 'Astro Batavia';
 export const SITE_DESCRIPTION = 'A modern multi-language blog built with Astro.js';
-export const SITE_URL = (import.meta.env.PUBLIC_SITE_URL || 'https://astro-batavia.pages.dev').replace(/\/+$/, '');
+const configuredSiteUrl = import.meta.env?.PUBLIC_SITE_URL;
+export const SITE_URL = (configuredSiteUrl || 'https://astro-batavia.pages.dev').replace(/\/+$/, '');
 export const SITE_EMAIL = 'contact@astrobatavia.com';
 export const GTM_ID = 'GTM-5BH6SQST';
 
