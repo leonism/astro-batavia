@@ -49,5 +49,14 @@ jobs:
         run: npm run build:only
       - name: Build isolated EmDash Worker
         run: npm run build:emdash
+      - name: Upload isolated Worker build for staging deployment
+        uses: actions/upload-artifact@v4
+        with:
+          name: emdash-stage-2b-worker-build
+          path: |
+            .cloudflare/output/v1/
+            cloudflare.staging.config.ts
+          if-no-files-found: error
+          retention-days: 1
       - name: Check patch whitespace
         run: git diff --check origin/dev...HEAD
