@@ -22,7 +22,10 @@ try {
   } else {
     const redirectsPath = '.cloudflare/output/v1/workers/default/assets/_redirects';
     const redirects = await readFile(redirectsPath, 'utf8');
-    const lines = redirects.split(/\r?\n/).filter((line) => line.trim().length > 0);
+    const lines = redirects
+      .replace(/(\d{3}!?)\s*(?=\/|https?:\/\/)/g, '$1\n')
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0);
     const normalized = [];
     const allowedStatuses = new Set(['200', '301', '302', '303', '307', '308']);
 
