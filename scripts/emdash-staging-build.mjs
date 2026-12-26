@@ -1,4 +1,4 @@
-import { cp, rm } from 'node:fs/promises';
+import { cp, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 
 const temporaryFiles = [
@@ -20,10 +20,14 @@ try {
   if (result.status !== 0) {
     process.exitCode = result.status ?? 1;
   } else {
-    const redirectsPath = '.cloudflare/output/v1/workers/default/assets/_redirects';
-    await rm(redirectsPath, { force: true });
+    const assetsDir = '.cloudflare/output/v1/workers/default/assets';
+    await rm(`${assetsDir}/_redirects`, { force: true });
+    await writeFile(`${assetsDir}/robots.txt`, 'User-agent: *\nDisallow: /\n', 'utf8');
+    await Promise.all(
+      ['.br', '.gz', '.zst'].map((suffix) => rm(`${assetsDir}/robots.txt${suffix}`, { force: true })),
+    );
     console.log(
-      'Omitted the Pages-only _redirects asset; staging redirect behavior is handled by Astro SSR.',
+      'Omitted Pages-only redirects and replaced robots.txt with a staging-wide disallow rule.',
     );
   }
 } finally {
