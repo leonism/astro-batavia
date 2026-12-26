@@ -1,0 +1,27 @@
+name: Temporary Astro lock refresh
+
+on:
+  pull_request:
+    branches: [dev]
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: Refresh Astro lockfile
+        run: npm install 'astro@^7.5.3' --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Emit refreshed package files
+        run: |
+          for file in package.json package-lock.json; do
+            echo "PACKAGE_FILE=$file"
+            base64 -w0 "$file"
+            echo
+            echo "PACKAGE_FILE_END"
+          done
