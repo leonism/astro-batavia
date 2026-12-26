@@ -18,6 +18,11 @@ export default defineConfig({
   output: 'server',
   adapter: cloudflare({ imageService: 'compile' }),
   site: SITE_URL,
+  vite: {
+    define: {
+      'import.meta.env.EMDASH_WORKER': 'true',
+    },
+  },
   trailingSlash: 'always',
   redirects: {
     '/search/': { destination: '/en/search/', status: 301 },
