@@ -6,7 +6,7 @@ let createdConfig = false;
 try {
   await cp('cloudflare.staging.config.ts', temporaryConfig, { errorOnExist: true });
   createdConfig = true;
-  const result = spawnSync('cf', ['deploy', '--prebuilt'], {
+  const result = spawnSync('cf', ['deploy', '--prebuilt', '--force'], {
     stdio: 'inherit',
     shell: process.platform === 'win32',
   });
