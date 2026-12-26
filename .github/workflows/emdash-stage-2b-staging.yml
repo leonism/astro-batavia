@@ -50,6 +50,10 @@ jobs:
         run: npm ci
       - name: Generate Astro types and type-check
         run: npx astro sync && npx tsc --noEmit
+      - name: Run ESLint
+        run: npm run lint
+      - name: Check formatting
+        run: npm run format:check
       - name: Run migration regression tests
         run: npx vitest run src/migration/
       - name: Build existing static site
