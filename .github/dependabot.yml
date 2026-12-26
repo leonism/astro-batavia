@@ -5,34 +5,34 @@
 
 version: 2
 updates:
-  - package-ecosystem: 'npm' # See documentation for possible values
-    directory: '/' # Location of package manifests
+  - package-ecosystem: "npm" # See documentation for possible values
+    directory: "/" # Location of package manifests
     schedule:
-      interval: 'daily'
+      interval: "daily"
     # Add reviewers
     reviewers:
-      - 'gemini-generated'
+      - "gemini-generated"
     # Group updates to reduce noise
     groups:
       dependencies:
         update-types:
-          - 'minor'
-          - 'patch'
+          - "minor"
+          - "patch"
         patterns:
-          - '*'
+          - "*"
         exclude-patterns:
-          - 'astro' # Keep astro separate for stability
+          - "astro" # Keep astro separate for stability
       devDependencies:
-        dependency-type: 'development'
+        dependency-type: "development"
         update-types:
-          - 'minor'
-          - 'patch'
+          - "minor"
+          - "patch"
         patterns:
-          - '*'
-  - package-ecosystem: 'github-actions'
-    directory: '/'
+          - "*"
+  - package-ecosystem: "github-actions"
+    directory: "/"
     schedule:
-      interval: 'weekly'
+      interval: "weekly"
     labels:
-      - 'github-actions'
-      - 'dependencies'
+      - "github-actions"
+      - "dependencies"
