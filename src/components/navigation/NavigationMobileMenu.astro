@@ -17,7 +17,7 @@ const t = useTranslations(lang);
 </div>
 <div
   id="mobile-menu"
-  class="fixed inset-x-0 bottom-0 z-50 flex max-h-[92vh] w-full translate-y-full flex-col rounded-t-[2rem] border-t border-white/20 bg-white/95 shadow-[0_-8px_40px_rgba(0,0,0,0.08)] backdrop-blur-2xl transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] dark:border-slate-800/50 dark:bg-slate-900/95 md:hidden"
+  class="fixed inset-x-0 bottom-0 z-50 flex max-h-[92vh] w-full translate-y-full flex-col rounded-t-[2rem] border-t border-white/20 bg-white/95 shadow-[0_-8px_40px_rgba(0,0,0,0.08)] backdrop-blur-2xl transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] md:hidden dark:border-slate-800/50 dark:bg-slate-900/95"
   aria-modal="true"
   aria-label="Mobile menu"
   role="dialog"
@@ -26,20 +26,20 @@ const t = useTranslations(lang);
 >
   <!-- Decorative Header Gradient -->
   <div
-    class="absolute left-0 top-0 -z-10 h-40 w-full rounded-t-[2rem] bg-linear-to-b from-blue-600/10 via-indigo-600/5 to-transparent dark:from-blue-500/10 dark:via-indigo-500/5"
+    class="absolute top-0 left-0 -z-10 h-40 w-full rounded-t-[2rem] bg-linear-to-b from-blue-600/10 via-indigo-600/5 to-transparent dark:from-blue-500/10 dark:via-indigo-500/5"
   >
   </div>
 
   <!-- Drag Handle -->
-  <div class="flex w-full justify-center pb-1 pt-3">
+  <div class="flex w-full justify-center pt-3 pb-1">
     <div class="h-1.5 w-12 rounded-full bg-slate-200 dark:bg-slate-700"></div>
   </div>
 
   <header
-    class="flex items-center justify-between border-b border-slate-100 px-6 pb-4 pt-2 dark:border-slate-800/60"
+    class="flex items-center justify-between border-b border-slate-100 px-6 pt-2 pb-4 dark:border-slate-800/60"
   >
     <div
-      class="text-[11px] font-bold uppercase tracking-[0.2em] text-slate-400 dark:text-slate-500"
+      class="text-[11px] font-bold tracking-[0.2em] text-slate-400 uppercase dark:text-slate-500"
     >
       Menu
     </div>
@@ -71,7 +71,7 @@ const t = useTranslations(lang);
   </nav>
 
   <footer
-    class="border-t border-slate-100 bg-slate-50/50 px-6 pb-8 pt-6 dark:border-slate-800/60 dark:bg-slate-900/30"
+    class="border-t border-slate-100 bg-slate-50/50 px-6 pt-6 pb-8 dark:border-slate-800/60 dark:bg-slate-900/30"
   >
     <a
       href={getLocalizedPath('/blog', lang)}
@@ -209,51 +209,63 @@ const t = useTranslations(lang);
 
     // --- Swipe-down-to-close gesture ---
     if (mobileMenu) {
-      mobileMenu.addEventListener('touchstart', (e) => {
-        if (!isMenuOpen()) return;
-        touchStartY = e.touches[0].clientY;
-        touchCurrentY = touchStartY;
-        isDragging = true;
-        // Disable transition during drag for real-time feel
-        mobileMenu.style.transition = 'none';
-      }, { passive: false });
+      mobileMenu.addEventListener(
+        'touchstart',
+        (e) => {
+          if (!isMenuOpen()) return;
+          touchStartY = e.touches[0].clientY;
+          touchCurrentY = touchStartY;
+          isDragging = true;
+          // Disable transition during drag for real-time feel
+          mobileMenu.style.transition = 'none';
+        },
+        { passive: false },
+      );
 
-      mobileMenu.addEventListener('touchmove', (e) => {
-        if (!isDragging || !isMenuOpen()) return;
-        touchCurrentY = e.touches[0].clientY;
-        const deltaY = touchCurrentY - touchStartY;
+      mobileMenu.addEventListener(
+        'touchmove',
+        (e) => {
+          if (!isDragging || !isMenuOpen()) return;
+          touchCurrentY = e.touches[0].clientY;
+          const deltaY = touchCurrentY - touchStartY;
 
-        // Only allow dragging downward
-        if (deltaY > 0) {
-          e.preventDefault(); // Prevent scrolling while dragging
-          mobileMenu.style.transform = `translateY(${deltaY}px)`;
-          // Fade overlay proportionally
-          if (mobileNavOverlay) {
-            const progress = Math.min(deltaY / 300, 1);
-            mobileNavOverlay.style.opacity = String(1 - progress);
+          // Only allow dragging downward
+          if (deltaY > 0) {
+            e.preventDefault(); // Prevent scrolling while dragging
+            mobileMenu.style.transform = `translateY(${deltaY}px)`;
+            // Fade overlay proportionally
+            if (mobileNavOverlay) {
+              const progress = Math.min(deltaY / 300, 1);
+              mobileNavOverlay.style.opacity = String(1 - progress);
+            }
           }
-        }
-      }, { passive: false });
+        },
+        { passive: false },
+      );
 
-      mobileMenu.addEventListener('touchend', () => {
-        if (!isDragging) return;
-        isDragging = false;
+      mobileMenu.addEventListener(
+        'touchend',
+        () => {
+          if (!isDragging) return;
+          isDragging = false;
 
-        const deltaY = touchCurrentY - touchStartY;
-        // Restore transition for the snap/close animation
-        mobileMenu.style.transition = '';
+          const deltaY = touchCurrentY - touchStartY;
+          // Restore transition for the snap/close animation
+          mobileMenu.style.transition = '';
 
-        if (deltaY > 80) {
-          // Dragged far enough — close the menu
-          closeMobileMenu();
-        } else {
-          // Snap back to open position
-          mobileMenu.style.transform = '';
-          if (mobileNavOverlay) {
-            mobileNavOverlay.style.opacity = '';
+          if (deltaY > 80) {
+            // Dragged far enough — close the menu
+            closeMobileMenu();
+          } else {
+            // Snap back to open position
+            mobileMenu.style.transform = '';
+            if (mobileNavOverlay) {
+              mobileNavOverlay.style.opacity = '';
+            }
           }
-        }
-      }, { passive: false });
+        },
+        { passive: false },
+      );
     }
   });
 </script>
