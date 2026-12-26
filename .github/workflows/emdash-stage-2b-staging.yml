@@ -9,7 +9,7 @@ on:
       - dev
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: emdash-stage-2b-${{ github.ref }}
@@ -34,11 +34,42 @@ jobs:
         run: npx astro sync && npx tsc --noEmit
       - name: Run ESLint
         run: npm run lint
+      - name: Format changed files on branch push
+        if: github.event_name == 'push'
+        run: |
+          git fetch origin dev --depth=1
+          mapfile -t files < <(git diff --name-only origin/dev...HEAD | grep -E '[.](astro|css|html|js|jsx|json|jsonc|md|mdx|mjs|scss|ts|tsx|yaml|yml)      - name: Run migration regression tests
+        run: npx vitest run src/migration/
+      - name: Build existing static site
+        run: npm run build:only
+      - name: Build isolated EmDash Worker
+        run: npm run build:emdash
+      - name: Check patch whitespace
+        run: git diff --check origin/dev...HEAD
+ || true)
+          if ((${#files[@]})); then
+            npx prettier --write "${files[@]}"
+            if ! git diff --quiet; then
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git add "${files[@]}"
+              git commit -m 'style: format changed staging files'
+              git push
+            fi
+          fi
       - name: Check formatting of changed files
         run: |
           node -e "JSON.parse(require('node:fs').readFileSync('.prettierrc', 'utf8'))"
           git fetch origin dev --depth=1
-          mapfile -t files < <(git diff --name-only origin/dev...HEAD | grep -E '[.](astro|css|html|js|jsx|json|jsonc|md|mdx|mjs|scss|ts|tsx|yaml|yml)$' || true)
+          mapfile -t files < <(git diff --name-only origin/dev...HEAD | grep -E '[.](astro|css|html|js|jsx|json|jsonc|md|mdx|mjs|scss|ts|tsx|yaml|yml)      - name: Run migration regression tests
+        run: npx vitest run src/migration/
+      - name: Build existing static site
+        run: npm run build:only
+      - name: Build isolated EmDash Worker
+        run: npm run build:emdash
+      - name: Check patch whitespace
+        run: git diff --check origin/dev...HEAD
+ || true)
           if ((${#files[@]})); then
             npx prettier --check "${files[@]}"
           fi
