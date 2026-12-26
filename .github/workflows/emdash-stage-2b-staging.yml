@@ -62,6 +62,60 @@ jobs:
           else
             npx emdash migrate --status --json --account-id "$CLOUDFLARE_ACCOUNT_ID" --d1 "$D1_DATABASE_ID" > .emdash/migration-status.json
           fi
+      - name: Validate the reviewed staging migration target
+        if: github.event_name == 'push'
+        env:
+          EXPECTED_TARGET_FINGERPRINT: 7a7beb2e604708a7914f1b57f8c2f47050629da6dd2ce9cd86aff34cfb2a3c37
+          EXPECTED_LOCK_ID: "1798253702261"
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const report = JSON.parse(readFileSync('.emdash/migration-status.json', 'utf8'));
+          if (report.target?.fingerprint !== process.env.EXPECTED_TARGET_FINGERPRINT) {
+            throw new Error('Staging D1 target fingerprint changed; refusing migration.');
+          }
+          if (report.lock?.id !== process.env.EXPECTED_LOCK_ID) {
+            throw new Error('Staging D1 migration lock changed; refusing takeover.');
+          }
+          if (report.knownApplied?.length !== 33 || report.pending?.length !== 68 || report.unknownApplied?.length !== 0) {
+            throw new Error('Staging migration history changed; refusing automatic recovery.');
+          }
+          console.log('Reviewed staging D1 target, lock ID, and migration inventory match.');
+          NODE
+      - name: Take over stale staging lock and apply EmDash migrations
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 281c94c282b3dbbc3feaaf8705972800
+          D1_DATABASE_ID: f7aceaf9-efdf-4a7c-9ba4-144f15b32b1f
+          EMDASH_TARGET_FINGERPRINT: 7a7beb2e604708a7914f1b57f8c2f47050629da6dd2ce9cd86aff34cfb2a3c37
+        run: |
+          npx emdash migrate --take-over-lock "1798253702261" \
+            --account-id "$CLOUDFLARE_ACCOUNT_ID" \
+            --d1 "$D1_DATABASE_ID" \
+            --expected-target-fingerprint "$EMDASH_TARGET_FINGERPRINT"
+      - name: Verify all EmDash migrations are applied
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 281c94c282b3dbbc3feaaf8705972800
+          D1_DATABASE_ID: f7aceaf9-efdf-4a7c-9ba4-144f15b32b1f
+        run: |
+          npx emdash migrate --status --json --account-id "$CLOUDFLARE_ACCOUNT_ID" --d1 "$D1_DATABASE_ID" > .emdash/migration-status-after.json
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const report = JSON.parse(readFileSync('.emdash/migration-status-after.json', 'utf8'));
+          if (report.pending?.length !== 0 || report.unknownApplied?.length !== 0 || report.lock?.id) {
+            throw new Error('Post-migration verification failed; inspect .emdash/migration-status-after.json.');
+          }
+          console.log('All EmDash migrations are applied; no unknown records or held lock remain.');
+          NODE
+      - name: Deploy staging Worker
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 281c94c282b3dbbc3feaaf8705972800
+        run: npx cf deploy --prebuilt
       - name: Upload isolated Worker build and migration evidence
         uses: actions/upload-artifact@v4
         with:
