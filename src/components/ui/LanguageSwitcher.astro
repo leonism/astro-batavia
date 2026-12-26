@@ -10,7 +10,7 @@ const currentPath = removeLocaleFromPath(Astro.url.pathname);
 <div class="relative" id="language-switcher">
   <button
     id="language-toggle"
-    class="flex items-center space-x-2 rounded-md px-0 py-0 text-sm font-medium text-gray-700 transition-colors duration-200 hover:bg-gray-100 hover:text-primary-600 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-primary-400 md:mx-2 md:mr-1"
+    class="hover:text-primary-600 dark:hover:text-primary-400 flex items-center space-x-2 rounded-md px-0 py-0 text-sm font-medium text-gray-700 transition-colors duration-200 hover:bg-gray-100 md:mx-2 md:mr-1 dark:text-gray-300 dark:hover:bg-gray-800"
     aria-label="Select language"
     aria-haspopup="true"
     aria-expanded="false"
@@ -55,7 +55,7 @@ const currentPath = removeLocaleFromPath(Astro.url.pathname);
               class={`block px-4 py-2 text-sm transition-colors duration-200 ${
                 isActive
                   ? 'bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400'
-                  : 'text-gray-700 hover:bg-gray-50 hover:text-primary-600 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-primary-400'
+                  : 'hover:text-primary-600 dark:hover:text-primary-400 text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700'
               }`}
               role="menuitem"
             >
