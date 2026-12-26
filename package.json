@@ -14,7 +14,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "emdash:migrate:dry-run": "tsx scripts/emdash-migrate-dry-run.ts",
-    "emdash:import-plan:dry-run": "tsx scripts/emdash-import-plan-dry-run.ts"
+    "emdash:import-plan:dry-run": "tsx scripts/emdash-import-plan-dry-run.ts",
+    "build:emdash": "node scripts/emdash-staging-build.mjs",
+    "deploy:emdash:staging": "node scripts/emdash-staging-deploy.mjs"
   },
   "keywords": [],
   "author": "Gemika Haziq Nugroho",
@@ -39,7 +41,14 @@
     "reading-time": "^1.5.0",
     "rollup": "^4.40.0",
     "tailwindcss": "^4.2.4",
-    "turndown": "^7.2.4"
+    "turndown": "^7.2.4",
+    "@astrojs/cloudflare": "15.0.0",
+    "@astrojs/react": "7.1.10",
+    "@emdash-cms/cloudflare": "1.8.0",
+    "emdash": "1.8.0",
+    "linkedom": "^0.18.15",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
@@ -74,13 +83,14 @@
     "rollup-plugin-gzip": "^4.1.1",
     "terser": "^5.43.1",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
+    "typescript": "^6.0.3",
     "typescript-eslint": "^8.60.1",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.2.0",
     "vite-plugin-imagemin": "^0.6.1",
     "vitest": "^4.0.17",
     "yaml": "^2.9.1",
-    "zstd-napi": "^0.0.12"
+    "zstd-napi": "^0.0.12",
+    "cf": "^1.1.0"
   }
 }

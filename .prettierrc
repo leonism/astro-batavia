@@ -10,14 +10,10 @@
   "arrowParens": "always",
   "htmlWhitespaceSensitivity": "ignore",
   "endOfLine": "lf",
-
-  // Formatting rules
   "bracketSameLine": false,
   "quoteProps": "as-needed",
   "jsxSingleQuote": false,
   "proseWrap": "preserve",
-
-  // Overrides for specific file types
   "overrides": [
     {
       "files": "*.astro",
@@ -54,10 +50,5 @@
       }
     }
   ],
-
-  // Plugin configurations
-  "plugins": ["prettier-plugin-astro", "prettier-plugin-tailwindcss"],
-
-  // Editor integration hints
-  "editorconfig": true
+  "plugins": ["prettier-plugin-astro", "prettier-plugin-tailwindcss"]
 }

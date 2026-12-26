@@ -1,4 +1,5 @@
 ---
+import type { HTMLAttributes } from 'astro/types';
 import { type CollectionEntry, getEntry } from 'astro:content';
 import { getLocalizedPath, slugifyTag, useTranslations } from '@/i18n/utils';
 import { Image } from 'astro:assets';
@@ -33,7 +34,7 @@ const t = useTranslations(lang as any);
   {...rest}
 >
   {/* Avatar */}
-  <div class="mb-6 relative">
+  <div class="relative mb-6">
     <div
       class="absolute -inset-1 rounded-full bg-linear-to-tr from-blue-600 to-purple-600 opacity-0 blur transition duration-300 group-hover:opacity-20"
     >
@@ -55,9 +56,7 @@ const t = useTranslations(lang as any);
     </TypographyH3>
     {
       authorDetails?.data.role && (
-        <TypographyMuted class="mb-3 font-medium">
-          {authorDetails.data.role}
-        </TypographyMuted>
+        <TypographyMuted class="mb-3 font-medium">{authorDetails.data.role}</TypographyMuted>
       )
     }
 
@@ -81,7 +80,7 @@ const t = useTranslations(lang as any);
 
   {/* Decor */}
   <div
-    class="absolute right-4 top-4 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+    class="absolute top-4 right-4 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
   >
     <svg
       xmlns="http://www.w3.org/2000/svg"

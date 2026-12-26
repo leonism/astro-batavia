@@ -1,27 +1,28 @@
 import { defineMiddleware } from 'astro:middleware';
-import TurndownService from 'turndown';
-import { JSDOM } from 'jsdom';
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname } = context.url;
 
-  // Handle /en/ to root
+  // Handle /en/ to root.
   if (pathname === '/en' || pathname === '/en/') {
     return context.redirect('/', 301);
   }
 
-  // Check if agent is requesting markdown
-  // Avoid header access on prerendered routes to fix Astro 6.4 warnings
-  if (!context.isPrerendered) {
+  // The Worker runtime will use an EmDash-native Markdown endpoint in Stage 2C.
+  // Keep the legacy HTML-to-Markdown transformer available to the Pages build only.
+  if (!import.meta.env.EMDASH_WORKER && !context.isPrerendered) {
     const acceptHeader = context.request.headers.get('accept') || '';
     if (acceptHeader.includes('text/markdown')) {
       const response = await next();
 
-      // Only process successful HTML responses
+      // Only process successful HTML responses.
       const contentType = response.headers.get('content-type') || '';
       if (response.status === 200 && contentType.includes('text/html')) {
-        // Clone the response so we can read the text without consuming the original body
         const html = await response.clone().text();
+        const [{ default: TurndownService }, { JSDOM }] = await Promise.all([
+          import('turndown'),
+          import('jsdom'),
+        ]);
 
         const turndownService = new TurndownService({
           headingStyle: 'atx',
@@ -31,13 +32,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
         const dom = new JSDOM(html);
         const document = dom.window.document;
 
-        // Extract content for markdown
         let contentNode = document.querySelector('main');
         if (!contentNode) {
           contentNode = document.body;
         }
 
-        // Cleanup unwanted elements to keep the markdown clean
         const unwantedSelectors = [
           'nav',
           'footer',
@@ -48,10 +47,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
           '#cookie-banner',
           '[role="navigation"]',
           'aside',
-          '.sr-only', // Skip screen reader only content
+          '.sr-only',
         ];
         unwantedSelectors.forEach((selector) => {
-          contentNode?.querySelectorAll(selector).forEach((el: Element) => el.remove());
+          contentNode?.querySelectorAll(selector).forEach((element: Element) => element.remove());
         });
 
         const markdown = turndownService.turndown(contentNode?.innerHTML || '');
@@ -61,7 +60,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
           headers: {
             'Content-Type': 'text/markdown; charset=utf-8',
             'Cache-Control': response.headers.get('Cache-Control') || 'public, max-age=3600',
-            'Vary': 'Accept', // Tell caches that the response depends on the Accept header
+            Vary: 'Accept',
           },
         });
       }
@@ -70,6 +69,15 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
   }
 
-  return next();
+  const response = await next();
+  if (import.meta.env.EMDASH_WORKER) {
+    const headers = new Headers(response.headers);
+    headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+  return response;
 });
-

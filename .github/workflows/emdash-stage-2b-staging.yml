@@ -1,0 +1,147 @@
+name: EmDash Stage 2B Staging Runtime
+
+on:
+  push:
+    branches:
+      - codex/emdash-stage-2b-staging-runtime
+      - dev
+  pull_request:
+    branches:
+      - dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emdash-stage-2b-staging-d1-f7aceaf9-efdf-4a7c-9ba4-144f15b32b1f-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate staging Worker build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install native image build prerequisite
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm
+      - name: Install dependencies from committed lockfile
+        run: npm ci
+      - name: Generate Astro types and type-check
+        run: npx astro sync && npx tsc --noEmit
+      - name: Run ESLint
+        run: npm run lint
+      - name: Check formatting of changed files
+        run: |
+          node -e "JSON.parse(require('node:fs').readFileSync('.prettierrc', 'utf8'))"
+          git fetch origin dev --depth=1
+          mapfile -t files < <(git diff --name-only origin/dev...HEAD | grep -E '[.](astro|css|html|js|jsx|json|jsonc|md|mdx|mjs|scss|ts|tsx|yaml|yml)$' || true)
+          if ((${#files[@]})); then
+            npx prettier --check "${files[@]}"
+          fi
+      - name: Run migration regression tests
+        run: npx vitest run src/migration/
+      - name: Build existing static site
+        run: npm run build:only
+      - name: Build isolated EmDash Worker
+        run: npm run build:emdash
+      - name: Inspect staging EmDash migration status (read-only)
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 281c94c282b3dbbc3feaaf8705972800
+          D1_DATABASE_ID: f7aceaf9-efdf-4a7c-9ba4-144f15b32b1f
+        run: |
+          mkdir -p .emdash
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN is not configured; migration status was not queried." > .emdash/migration-status.txt
+          else
+            npx emdash migrate --status --json --account-id "$CLOUDFLARE_ACCOUNT_ID" --d1 "$D1_DATABASE_ID" > .emdash/migration-status.json
+          fi
+      - name: Validate the reviewed staging migration target
+        if: github.event_name == 'push'
+        id: migration_plan
+        env:
+          EXPECTED_TARGET_FINGERPRINT: 7a7beb2e604708a7914f1b57f8c2f47050629da6dd2ce9cd86aff34cfb2a3c37
+          EXPECTED_LOCK_ID: "1798253702261"
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          const report = JSON.parse(readFileSync('.emdash/migration-status.json', 'utf8'));
+          if (report.target?.fingerprint !== process.env.EXPECTED_TARGET_FINGERPRINT) {
+            throw new Error('Staging D1 target fingerprint changed; refusing migration.');
+          }
+          if (report.unknownApplied?.length !== 0) {
+            throw new Error('Unknown applied migrations detected; refusing migration.');
+          }
+          let mode;
+          if (report.lock?.id === process.env.EXPECTED_LOCK_ID &&
+              report.knownApplied?.length === 33 &&
+              report.pending?.length === 68) {
+            mode = 'takeover';
+          } else if (!report.lock?.id &&
+                     report.pending?.length === 0) {
+            mode = 'complete';
+          } else {
+            throw new Error('Migration state differs from the reviewed recovery point; inspect status before proceeding.');
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `mode=${mode}\n`);
+          console.log(`Reviewed migration state: ${mode}.`);
+          NODE
+      - name: Take over stale staging lock and apply EmDash migrations
+        if: github.event_name == 'push' && steps.migration_plan.outputs.mode == 'takeover'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 281c94c282b3dbbc3feaaf8705972800
+          D1_DATABASE_ID: f7aceaf9-efdf-4a7c-9ba4-144f15b32b1f
+          EMDASH_TARGET_FINGERPRINT: 7a7beb2e604708a7914f1b57f8c2f47050629da6dd2ce9cd86aff34cfb2a3c37
+        run: |
+          npx emdash migrate --take-over-lock "1798253702261" \
+            --account-id "$CLOUDFLARE_ACCOUNT_ID" \
+            --d1 "$D1_DATABASE_ID" \
+            --expected-target-fingerprint "$EMDASH_TARGET_FINGERPRINT"
+      - name: Verify all EmDash migrations are applied
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 281c94c282b3dbbc3feaaf8705972800
+          D1_DATABASE_ID: f7aceaf9-efdf-4a7c-9ba4-144f15b32b1f
+        run: |
+          npx emdash migrate --status --json --account-id "$CLOUDFLARE_ACCOUNT_ID" --d1 "$D1_DATABASE_ID" > .emdash/migration-status-after.json
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const report = JSON.parse(readFileSync('.emdash/migration-status-after.json', 'utf8'));
+          if (report.pending?.length !== 0 || report.unknownApplied?.length !== 0 || report.lock?.id) {
+            throw new Error('Post-migration verification failed; inspect .emdash/migration-status-after.json.');
+          }
+          console.log('All EmDash migrations are applied; no unknown records or held lock remain.');
+          NODE
+      - name: Deploy staging Worker
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 281c94c282b3dbbc3feaaf8705972800
+        run: npm run deploy:emdash:staging
+      - name: Upload isolated Worker build and migration evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: emdash-stage-2b-worker-build
+          path: |
+            .cloudflare/output/v1/
+            .emdash/migrations.json
+            .emdash/migration-status.json
+            .emdash/migration-status.txt
+            cloudflare.staging.config.ts
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+      - name: Check patch whitespace
+        run: git diff --check origin/dev...HEAD

@@ -93,11 +93,11 @@ export class BlogService {
   static async getUniqueTags(lang: string): Promise<string[]> {
     const allPosts = await BlogService.getPostsByLocale(lang);
     const tags = new Set<string>();
-    allPosts.forEach((post) => 
+    allPosts.forEach((post) =>
       (post.data.tags || []).forEach((tag) => {
         // Normalize and trim to prevent duplicates due to spacing or unicode variants
         tags.add(tag.trim().normalize('NFC'));
-      })
+      }),
     );
     return Array.from(tags).sort();
   }
@@ -127,29 +127,27 @@ export class BlogService {
     const allPosts = await BlogService.getPostsByLocale(lang);
     const { slugifyTag } = await import('@/i18n/utils');
     const { tagMappings } = await import('@/i18n/tag-mappings');
-    
-    let normalizedTag = tagSlugOrName.trim().normalize('NFC').toLowerCase();
+
+    const normalizedTag = tagSlugOrName.trim().normalize('NFC').toLowerCase();
 
     // Helper to find posts
-    const findPosts = (tag: string) => allPosts.filter((post) =>
-      (post.data.tags || []).some((t) => {
-        const normalizedT = t.normalize('NFC');
-        const sTag = slugifyTag(normalizedT).toLowerCase();
-        return (
-          sTag === tag || 
-          normalizedT.toLowerCase() === tag
-        );
-      }),
-    );
+    const findPosts = (tag: string) =>
+      allPosts.filter((post) =>
+        (post.data.tags || []).some((t) => {
+          const normalizedT = t.normalize('NFC');
+          const sTag = slugifyTag(normalizedT).toLowerCase();
+          return sTag === tag || normalizedT.toLowerCase() === tag;
+        }),
+      );
 
     let posts = findPosts(normalizedTag);
 
     // If no posts found and there is a mapping, try the mapped tag
     if (posts.length === 0 && tagMappings[normalizedTag] && tagMappings[normalizedTag][lang]) {
-        const mappedTag = tagMappings[normalizedTag][lang].toLowerCase();
-        posts = findPosts(mappedTag);
+      const mappedTag = tagMappings[normalizedTag][lang].toLowerCase();
+      posts = findPosts(mappedTag);
     }
-    
+
     return posts;
   }
 
@@ -206,15 +204,12 @@ export class BlogService {
     const allPosts = await BlogService.getPostsByLocale(lang);
     const { slugifyTag } = await import('@/i18n/utils');
     const normalizedAuthor = authorSlugOrName.trim().normalize('NFC').toLowerCase();
-    
+
     return allPosts.filter((post) => {
       if (!post.data.author) return false;
       const normalizedA = post.data.author.normalize('NFC');
       const sAuthor = slugifyTag(normalizedA).toLowerCase();
-      return (
-        sAuthor === normalizedAuthor || 
-        normalizedA.toLowerCase() === normalizedAuthor
-      );
+      return sAuthor === normalizedAuthor || normalizedA.toLowerCase() === normalizedAuthor;
     });
   }
 
@@ -228,13 +223,15 @@ export class BlogService {
     const authors = await getCollection('authors');
     const { slugifyTag } = await import('@/i18n/utils');
     const normalizedSlug = slugifyTag(authorName).toLowerCase();
-    
-    return authors.find(a => 
-      slugifyTag(a.data.name).toLowerCase() === normalizedSlug || 
-      a.id.toLowerCase() === normalizedSlug ||
-      a.data.name.trim().toLowerCase() === authorName.trim().toLowerCase()
-    ) || null;
 
+    return (
+      authors.find(
+        (a) =>
+          slugifyTag(a.data.name).toLowerCase() === normalizedSlug ||
+          a.id.toLowerCase() === normalizedSlug ||
+          a.data.name.trim().toLowerCase() === authorName.trim().toLowerCase(),
+      ) || null
+    );
   }
 
   /**
