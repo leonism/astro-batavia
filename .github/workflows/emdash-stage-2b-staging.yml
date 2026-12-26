@@ -48,9 +48,10 @@ jobs:
           )
           npx prettier --write "${files[@]}"
           for file in "${files[@]}"; do
-            printf 'FORMAT_FILE=%s\\n' "$file"
+            echo "FORMAT_FILE=$file"
             base64 -w0 "$file"
-            printf '\\nFORMAT_FILE_END\\n'
+            echo
+            echo "FORMAT_FILE_END"
           done
       - name: Generate Astro types and type-check
         run: npx astro sync && npx tsc --noEmit
