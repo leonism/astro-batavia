@@ -24,7 +24,9 @@ try {
     await rm(`${assetsDir}/_redirects`, { force: true });
     await writeFile(`${assetsDir}/robots.txt`, 'User-agent: *\nDisallow: /\n', 'utf8');
     await Promise.all(
-      ['.br', '.gz', '.zst'].map((suffix) => rm(`${assetsDir}/robots.txt${suffix}`, { force: true })),
+      ['.br', '.gz', '.zst'].map((suffix) =>
+        rm(`${assetsDir}/robots.txt${suffix}`, { force: true }),
+      ),
     );
     console.log(
       'Omitted Pages-only redirects and replaced robots.txt with a staging-wide disallow rule.',
