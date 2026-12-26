@@ -10,7 +10,10 @@ try {
     await cp(source, destination, { errorOnExist: true });
   }
   const { spawnSync } = await import('node:child_process');
-  const result = spawnSync('astro', ['build', '--config', 'astro.emdash.config.mjs'], { stdio: 'inherit', shell: true });
+  const result = spawnSync('astro', ['build', '--config', 'astro.emdash.config.mjs'], {
+    stdio: 'inherit',
+    shell: true,
+  });
   if (result.status !== 0) process.exitCode = result.status ?? 1;
 } finally {
   for (const [, destination] of temporaryFiles.reverse()) {

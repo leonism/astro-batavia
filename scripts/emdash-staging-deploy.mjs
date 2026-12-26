@@ -4,7 +4,10 @@ import { spawnSync } from 'node:child_process';
 const temporaryConfig = 'cloudflare.config.ts';
 try {
   await cp('cloudflare.staging.config.ts', temporaryConfig, { errorOnExist: true });
-  const result = spawnSync('cf', ['deploy', '--prebuilt'], { stdio: 'inherit', shell: process.platform === 'win32' });
+  const result = spawnSync('cf', ['deploy', '--prebuilt'], {
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exitCode = result.status ?? 1;
 } finally {

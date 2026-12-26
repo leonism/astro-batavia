@@ -141,7 +141,12 @@ export interface MediaInventoryReport {
   classifications: Array<{ classification: MediaClassification; count: number }>;
   duplicateGroups: MediaDuplicateGroup[];
   missingMetadata: {
-    missingAltText: Array<{ referenceId: string; sourcePath: string; field: string; value: string }>;
+    missingAltText: Array<{
+      referenceId: string;
+      sourcePath: string;
+      field: string;
+      value: string;
+    }>;
     missingAttribution: Array<{
       referenceId: string;
       sourcePath: string;
@@ -337,10 +342,7 @@ interface ClassifiedLocal {
   findings: MediaFinding[];
 }
 
-function classifyLocalReference(
-  ref: MediaReference,
-  rootDir: string,
-): ClassifiedLocal {
+function classifyLocalReference(ref: MediaReference, rootDir: string): ClassifiedLocal {
   const value = ref.value.trim();
   const findings: MediaFinding[] = [];
   const base: ClassifiedLocal = {
@@ -353,9 +355,8 @@ function classifyLocalReference(
 
   const looksAbsolute = value.startsWith('/');
   const looksWindowsAbsolute = /^[a-zA-Z]:[\\/]/.test(value);
-  base.classification = looksAbsolute || looksWindowsAbsolute
-    ? 'absolute-local-path'
-    : 'relative-asset-path';
+  base.classification =
+    looksAbsolute || looksWindowsAbsolute ? 'absolute-local-path' : 'relative-asset-path';
 
   const candidates: string[] = [];
   if (looksWindowsAbsolute) {
@@ -461,7 +462,9 @@ function classifyLocalReference(
   return base;
 }
 
-function baseEntry(ref: MediaReference): Omit<
+function baseEntry(
+  ref: MediaReference,
+): Omit<
   MediaInventoryEntry,
   | 'classification'
   | 'queryPresent'
@@ -503,11 +506,11 @@ function altApplicable(ref: MediaReference): boolean {
 function attributionApplicable(ref: MediaReference): boolean {
   return Boolean(
     ref.creditText ||
-      ref.copyrightNotice ||
-      ref.creator ||
-      ref.license ||
-      ref.acquireLicensePage ||
-      ref.caption,
+    ref.copyrightNotice ||
+    ref.creator ||
+    ref.license ||
+    ref.acquireLicensePage ||
+    ref.caption,
   );
 }
 
@@ -538,10 +541,12 @@ function classifyReference(ref: MediaReference, rootDir: string): MediaInventory
       severity: 'error',
       message: 'Media reference value is empty.',
     });
-  } else if ([...value].some((character) => {
-    const code = character.charCodeAt(0);
-    return code <= 0x1f || code === 0x7f;
-  })) {
+  } else if (
+    [...value].some((character) => {
+      const code = character.charCodeAt(0);
+      return code <= 0x1f || code === 0x7f;
+    })
+  ) {
     classification = 'invalid-reference';
     findings.push({
       code: 'invalid-reference',
@@ -568,7 +573,8 @@ function classifyReference(ref: MediaReference, rootDir: string): MediaInventory
       findings.push({
         code: 'external-not-fetched',
         severity: 'info',
-        message: 'External URL validated structurally; reachability, MIME type, and uniqueness are not verified offline.',
+        message:
+          'External URL validated structurally; reachability, MIME type, and uniqueness are not verified offline.',
       });
       if (!u.hostname) throw new Error('missing host');
     } catch {
@@ -585,7 +591,8 @@ function classifyReference(ref: MediaReference, rootDir: string): MediaInventory
     findings.push({
       code: 'ambiguous-protocol-relative',
       severity: 'warning',
-      message: 'Protocol-relative reference is ambiguous (external URL vs absolute path); not resolved.',
+      message:
+        'Protocol-relative reference is ambiguous (external URL vs absolute path); not resolved.',
     });
   } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) {
     classification = 'unsupported-scheme';
@@ -703,10 +710,7 @@ function groupBy<T>(items: T[], keyOf: (item: T) => string | null): Map<string, 
 export function buildDuplicateGroups(entries: MediaInventoryEntry[]): MediaDuplicateGroup[] {
   const groups: MediaDuplicateGroup[] = [];
 
-  for (const [key, items] of groupBy(
-    entries,
-    (e) => `${e.sourcePath}|${e.field}|${e.value}`,
-  )) {
+  for (const [key, items] of groupBy(entries, (e) => `${e.sourcePath}|${e.field}|${e.value}`)) {
     if (items.length < 2) continue;
     groups.push(
       makeGroup(
@@ -793,12 +797,13 @@ export function buildDuplicateGroups(entries: MediaInventoryEntry[]): MediaDupli
     );
   }
 
-  return groups.sort(
-    (a, b) => a.kind.localeCompare(b.kind) || a.groupId.localeCompare(b.groupId),
-  );
+  return groups.sort((a, b) => a.kind.localeCompare(b.kind) || a.groupId.localeCompare(b.groupId));
 }
 
-function buildTotals(entries: MediaInventoryEntry[], groups: MediaDuplicateGroup[]): MediaInventoryTotals {
+function buildTotals(
+  entries: MediaInventoryEntry[],
+  groups: MediaDuplicateGroup[],
+): MediaInventoryTotals {
   const byClassification: Record<string, number> = {};
   const byField: Record<string, number> = {};
   for (const e of entries) {
@@ -975,9 +980,7 @@ function buildReport(
       reasons: e.findings.map((f) => f.code).sort(),
     }));
 
-  const classifications = (
-    Object.keys(totals.byClassification) as MediaClassification[]
-  )
+  const classifications = (Object.keys(totals.byClassification) as MediaClassification[])
     .map((classification) => ({ classification, count: totals.byClassification[classification] }))
     .sort((a, b) => a.classification.localeCompare(b.classification));
 
@@ -1010,10 +1013,7 @@ function buildReport(
   };
 }
 
-export function buildMediaInventory(
-  refs: MediaReference[],
-  rootDir: string,
-): MediaInventoryResult {
+export function buildMediaInventory(refs: MediaReference[], rootDir: string): MediaInventoryResult {
   const sorted = [...refs].sort((a, b) =>
     (a.sourcePath + a.field + a.value).localeCompare(b.sourcePath + b.field + b.value),
   );
@@ -1090,14 +1090,20 @@ export function renderMediaInventoryReportMd(report: MediaInventoryReport): stri
   lines.push(`- Missing alt text: ${report.missingMetadata.missingAltText.length}`);
   for (const m of report.missingMetadata.missingAltText)
     lines.push(`  - ${m.sourcePath} ${m.field} ${m.value}`);
-  lines.push(`- Missing attribution (applicable): ${report.missingMetadata.missingAttribution.length}`);
+  lines.push(
+    `- Missing attribution (applicable): ${report.missingMetadata.missingAttribution.length}`,
+  );
   for (const m of report.missingMetadata.missingAttribution)
-    lines.push(`  - ${m.sourcePath} ${m.field} declared=${m.declared.join(',') || 'none'} missing=${m.missing.join(',')}`);
+    lines.push(
+      `  - ${m.sourcePath} ${m.field} declared=${m.declared.join(',') || 'none'} missing=${m.missing.join(',')}`,
+    );
   lines.push('');
   lines.push('## Unresolved references', '');
   lines.push(`- Total: ${report.unresolvedReferences.length}`);
   for (const u of report.unresolvedReferences)
-    lines.push(`  - [${u.classification}] ${u.sourcePath} ${u.field} ${u.displayValue} (${u.reasons.join(', ') || 'no blockers'})`);
+    lines.push(
+      `  - [${u.classification}] ${u.sourcePath} ${u.field} ${u.displayValue} (${u.reasons.join(', ') || 'no blockers'})`,
+    );
   lines.push('');
   lines.push('## EmDash compatibility', '');
   lines.push(`- R2 key is not an EmDash media ID: ${report.emdashCompatibility.r2KeyIsNotMediaId}`);

@@ -23,23 +23,15 @@ const authorAvatar = authorDetails?.data.avatar || (Astro.props as any).authorIm
 
 // Localize reading time (e.g., "5 min read" -> "5 min de lectura")
 const minutes = readingTimeMinutes || (readingTime ? parseInt(readingTime.replace(/\D/g, '')) : 0);
-const localizedReadingTime = minutes > 0 
-  ? `${minutes} ${t('blog.readTime')}` 
-  : readingTime;
-
+const localizedReadingTime = minutes > 0 ? `${minutes} ${t('blog.readTime')}` : readingTime;
 ---
 
 <div class="flex flex-wrap items-center gap-4 text-sm text-gray-500 dark:text-gray-400">
   <div class="flex items-center">
-    <Avatar
-      src={authorAvatar}
-      alt={author}
-      size="xs"
-      class="mr-2"
-    />
+    <Avatar src={authorAvatar} alt={author} size="xs" class="mr-2" />
     <a
       href={getLocalizedPath(`/blog/authors/${slugifyTag(author)}`, lang)}
-      class="transition-colors hover:text-primary-600 dark:hover:text-primary-400"
+      class="hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
     >
       {author}
     </a>
@@ -58,7 +50,8 @@ const localizedReadingTime = minutes > 0
         stroke-linejoin="round"
         stroke-width="2"
         d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-      />
+      >
+      </path>
     </svg>
     <time datetime={pubDate.toISOString()}>
       {t('blog.publishedOn')}
@@ -114,7 +107,7 @@ const localizedReadingTime = minutes > 0
         <div class="relative" data-md-actions>
           <button
             type="button"
-            class="inline-flex h-7 w-7 items-center justify-center rounded-md border-0 bg-transparent text-gray-500 transition-colors hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-gray-400 dark:hover:text-gray-100"
+            class="focus-visible:ring-primary-500 inline-flex h-7 w-7 items-center justify-center rounded-md border-0 bg-transparent text-gray-500 transition-colors hover:text-gray-900 focus-visible:ring-2 focus-visible:outline-none dark:text-gray-400 dark:hover:text-gray-100"
             aria-haspopup="menu"
             aria-expanded="false"
             aria-label={t('blog.moreActions')}
@@ -127,31 +120,53 @@ const localizedReadingTime = minutes > 0
             </svg>
           </button>
           <div
-            class="absolute right-0 top-full z-30 mt-2 hidden min-w-[190px] overflow-hidden rounded-lg border border-gray-200 bg-white p-1 shadow-lg ring-1 ring-black/5 dark:border-gray-700 dark:bg-gray-900 dark:ring-white/10"
+            class="absolute top-full right-0 z-30 mt-2 hidden min-w-[190px] overflow-hidden rounded-lg border border-gray-200 bg-white p-1 shadow-lg ring-1 ring-black/5 dark:border-gray-700 dark:bg-gray-900 dark:ring-white/10"
             role="menu"
             data-md-actions-menu
           >
             <button
               type="button"
               role="menuitem"
-              class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
+              class="focus-visible:ring-primary-500 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:ring-2 focus-visible:outline-none dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
               data-md-copy
               data-copied-label={t('blog.copied')}
               data-copy-label={t('blog.copyMarkdown')}
             >
-              <svg class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              <svg
+                class="h-4 w-4 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
+                />
               </svg>
               <span data-md-copy-text>{t('blog.copyMarkdown')}</span>
             </button>
             <a
               role="menuitem"
-              class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
+              class="focus-visible:ring-primary-500 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:ring-2 focus-visible:outline-none dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-white"
               data-md-view
               href="#"
             >
-              <svg class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+              <svg
+                class="h-4 w-4 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
+                />
               </svg>
               <span>{t('blog.viewMarkdown')}</span>
             </a>
@@ -194,8 +209,12 @@ const localizedReadingTime = minutes > 0
         const isOpen = trigger.getAttribute('aria-expanded') === 'true';
         if (isOpen) close();
         else {
-          document.querySelectorAll<HTMLElement>('[data-md-actions-menu]').forEach((m) => m.classList.add('hidden'));
-          document.querySelectorAll<HTMLElement>('[data-md-actions-trigger]').forEach((t) => t.setAttribute('aria-expanded', 'false'));
+          document
+            .querySelectorAll<HTMLElement>('[data-md-actions-menu]')
+            .forEach((m) => m.classList.add('hidden'));
+          document
+            .querySelectorAll<HTMLElement>('[data-md-actions-trigger]')
+            .forEach((t) => t.setAttribute('aria-expanded', 'false'));
           open();
         }
       });
@@ -221,7 +240,9 @@ const localizedReadingTime = minutes > 0
           }, 1200);
         } catch {
           // fallback: copy current page URL
-          try { await navigator.clipboard.writeText(mdUrl); } catch {
+          try {
+            await navigator.clipboard.writeText(mdUrl);
+          } catch {
             // Clipboard fallback is unavailable; close the menu below.
           }
           close();
