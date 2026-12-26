@@ -9,6 +9,7 @@ on:
       - "cloudflare.staging.config.ts"
       - "src/worker.ts"
       - "src/emdash/**"
+      - "docs/EMDASH_STAGE_2B_STAGING_RUNTIME.md"
       - "scripts/emdash-staging-*.mjs"
       - "package.json"
       - "package-lock.json"
