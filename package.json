@@ -26,29 +26,29 @@
   },
   "description": "",
   "dependencies": {
+    "@astrojs/cloudflare": "15.0.0",
     "@astrojs/markdown-remark": "^7.4.0",
     "@astrojs/mdx": "^8.2.0",
     "@astrojs/partytown": "^2.1.9",
+    "@astrojs/react": "7.1.10",
     "@astrojs/rss": "^4.0.20",
     "@astrojs/sitemap": "^3.7.8",
+    "@emdash-cms/cloudflare": "1.8.0",
     "@tailwindcss/typography": "^0.5.19",
     "@tailwindcss/vite": "^4.2.4",
-    "astro": "^7.5.2",
+    "astro": "^7.5.3",
     "autoprefixer": "^10.4.23",
+    "emdash": "1.8.0",
     "jsdom": "^29.1.1",
+    "linkedom": "^0.18.15",
     "mdast-util-to-string": "^4.0.0",
     "postcss": "^8.5.6",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "reading-time": "^1.5.0",
     "rollup": "^4.40.0",
     "tailwindcss": "^4.2.4",
-    "turndown": "^7.2.4",
-    "@astrojs/cloudflare": "15.0.0",
-    "@astrojs/react": "7.1.10",
-    "@emdash-cms/cloudflare": "1.8.0",
-    "emdash": "1.8.0",
-    "linkedom": "^0.18.15",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "turndown": "^7.2.4"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
@@ -59,6 +59,7 @@
     "@types/turndown": "^5.0.6",
     "@typescript-eslint/eslint-plugin": "^8.60.1",
     "@typescript-eslint/parser": "^8.60.1",
+    "cf": "^1.1.0",
     "csso": "^5.0.5",
     "eslint": "^9.39.2",
     "eslint-plugin-astro": "^1.7.0",
@@ -83,7 +84,6 @@
     "unist-util-visit": "^5.2.0",
     "vitest": "^4.0.17",
     "yaml": "^2.9.1",
-    "zstd-napi": "^0.0.12",
-    "cf": "^1.1.0"
+    "zstd-napi": "^0.0.12"
   }
 }
