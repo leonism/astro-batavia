@@ -538,7 +538,10 @@ function classifyReference(ref: MediaReference, rootDir: string): MediaInventory
       severity: 'error',
       message: 'Media reference value is empty.',
     });
-  } else if (/[\u0000-\u001f\u007f]/.test(value)) {
+  } else if ([...value].some((character) => {
+    const code = character.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f;
+  })) {
     classification = 'invalid-reference';
     findings.push({
       code: 'invalid-reference',
