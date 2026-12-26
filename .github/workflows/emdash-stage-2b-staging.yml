@@ -89,7 +89,7 @@ jobs:
           } else {
             throw new Error('Migration state differs from the reviewed recovery point; inspect status before proceeding.');
           }
-          appendFileSync(process.env.GITHUB_OUTPUT, `mode=${mode}\\n`);
+          appendFileSync(process.env.GITHUB_OUTPUT, `mode=${mode}\n`);
           console.log(`Reviewed migration state: ${mode}.`);
           NODE
       - name: Take over stale staging lock and apply EmDash migrations
