@@ -19,6 +19,16 @@ export default defineConfig({
   adapter: cloudflare({ imageService: 'compile' }),
   site: SITE_URL,
   trailingSlash: 'ignore',
+  redirects: {
+    '/search/': { destination: '/en/search/', status: 301 },
+    '/blog/': { destination: '/en/blog/', status: 301 },
+    '/services/': { destination: '/en/services/', status: 301 },
+    '/about/': { destination: '/en/about/', status: 301 },
+    '/contact/': { destination: '/en/contact/', status: 301 },
+    '/terms/': { destination: '/en/terms/', status: 301 },
+    '/privacy/': { destination: '/en/privacy/', status: 301 },
+    '/cookies/': { destination: '/en/cookies/', status: 301 },
+  },
   prefetch: { defaultStrategy: 'viewport' },
   experimental: { clientPrerender: true },
   fonts: [
