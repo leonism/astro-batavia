@@ -7,6 +7,13 @@ import { buildMediaInventory, renderMediaInventoryReportMd } from './media.js';
 import { buildTaxonomyResolution, renderTaxonomyResolutionReportMd } from './taxonomy.js';
 import { buildTranslationResolution, renderTranslationResolutionReportMd } from './translation.js';
 import { buildImportPlan } from './import/adapter.js';
+import { buildBylineResolution } from './import/byline.js';
+import {
+  loadBylineAdjudicationFile,
+  validateBylineAdjudications,
+  renderBylineAdjudicationMd,
+  serializeBylineAdjudication,
+} from './import/byline-adjudication.js';
 import {
   buildMigrationReadiness,
   renderMigrationExceptionsReportMd,
@@ -25,6 +32,7 @@ export interface RunOptions {
   outDir: string;
   blogDir?: string;
   authorsDir?: string;
+  bylineAdjudicationPath?: string;
 }
 
 export interface RunResult {
@@ -105,16 +113,6 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     'utf8',
   );
   await fs.writeFile(
-    path.join(opts.outDir, 'migration-report.json'),
-    stableStringify(report) + '\n',
-    'utf8',
-  );
-  await fs.writeFile(
-    path.join(opts.outDir, 'migration-diagnostics.json'),
-    stableStringify(report.diagnostics) + '\n',
-    'utf8',
-  );
-  await fs.writeFile(
     path.join(opts.outDir, 'migration-media.json'),
     stableStringify(report.media) + '\n',
     'utf8',
@@ -122,11 +120,6 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
   await fs.writeFile(
     path.join(opts.outDir, 'migration-translation-candidates.json'),
     stableStringify(report.translationCandidates) + '\n',
-    'utf8',
-  );
-  await fs.writeFile(
-    path.join(opts.outDir, 'migration-report.md'),
-    renderMarkdownReport(report) + '\n',
     'utf8',
   );
   await fs.writeFile(
@@ -206,7 +199,53 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     'utf8',
   );
 
-  // Stage 3E-1 readiness gate + exception registry (offline, deterministic).
+  // Stage 3E-1 adjudication (fail-closed): load/validate before final report artifacts.
+  const adjudicationPath =
+    opts.bylineAdjudicationPath ??
+    path.join(opts.rootDir, 'src/migration/adjudication/byline-adjudication.json');
+  const adjudication = await loadBylineAdjudicationFile(adjudicationPath, {
+    required: !!opts.bylineAdjudicationPath,
+  });
+  const preliminaryByline = buildBylineResolution({ posts, authors, adjudications: [] });
+  const bylineAdjudications = validateBylineAdjudications(
+    adjudication.file,
+    authors,
+    posts,
+    preliminaryByline.report.postReferences,
+  );
+  const adjudicationLoadDiagnostics = [...adjudication.diagnostics];
+  // Validation diagnostics are already incorporated via byline resolution/report.
+  // Keep load/parse diagnostics in migration report artifacts (once).
+  const adjudicationValidationDiagnostics = bylineAdjudications.flatMap((v) => v.diagnostics);
+  const adjudicationReportDiagnostics = [
+    ...adjudicationLoadDiagnostics,
+    ...adjudicationValidationDiagnostics,
+  ];
+  if (adjudicationReportDiagnostics.length > 0) {
+    report.diagnostics.push(...adjudicationReportDiagnostics);
+    report.totals.errors += adjudicationReportDiagnostics.filter(
+      (d) => d.severity === 'error',
+    ).length;
+  }
+  const adjudicationAllDiagnostics = adjudicationReportDiagnostics;
+
+  // Write migration report artifacts after adjudication diagnostics are incorporated.
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-report.json'),
+    stableStringify(report) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-diagnostics.json'),
+    stableStringify(report.diagnostics) + '\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(opts.outDir, 'migration-report.md'),
+    renderMarkdownReport(report) + '\n',
+    'utf8',
+  );
+
   const {
     plan,
     report: importReport,
@@ -219,7 +258,13 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     reportTranslationCandidatesCount: translationCandidates.length,
     mediaInventory: mediaInventory.inventory,
     taxonomy,
+    bylineAdjudications,
   });
+  // Propagate adjudication load/parse diagnostics into import report once before readiness.
+  // Validation diagnostics are already in byline report; avoid duplicate append.
+  if (adjudicationLoadDiagnostics.length > 0) {
+    importReport.diagnostics.push(...adjudicationLoadDiagnostics);
+  }
   mediaInventory.report.importPlanImpact = mediaImpact;
   const readiness = buildMigrationReadiness({
     importPlan: plan,
@@ -254,8 +299,24 @@ export async function runMigrationDryRun(opts: RunOptions): Promise<RunResult> {
     renderMigrationExceptionsReportMd(readiness.registry) + '\n',
     'utf8',
   );
+  if (adjudication.file) {
+    await fs.writeFile(
+      path.join(opts.outDir, 'byline-adjudication.json'),
+      serializeBylineAdjudication(adjudication.file),
+      'utf8',
+    );
+    await fs.writeFile(
+      path.join(opts.outDir, 'byline-adjudication-report.md'),
+      renderBylineAdjudicationMd(adjudication.file, bylineAdjudications) + '\n',
+      'utf8',
+    );
+  }
 
-  const exitCode = report.totals.invalid > 0 || report.totals.blocked > 0 ? 1 : 0;
+  const adjudicationErrorCount = adjudicationAllDiagnostics.filter(
+    (d) => d.severity === 'error',
+  ).length;
+  const exitCode =
+    report.totals.invalid > 0 || report.totals.blocked > 0 || adjudicationErrorCount > 0 ? 1 : 0;
   return { manifest, report, mediaInventory, taxonomy, translation, readiness, exitCode };
 }
 

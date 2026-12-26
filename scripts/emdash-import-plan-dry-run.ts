@@ -9,8 +9,9 @@ function arg(name: string, fallback?: string): string | undefined {
 
 async function main() {
   const rootDir = path.resolve(arg('root', process.cwd())!);
+  const bylineAdjudicationPath = arg('byline-adjudication');
   const outDir = path.resolve(arg('out', path.join(rootDir, '.emdash/import-plan-dry-run'))!);
-  const res = await runImportPlanDryRun({ rootDir, outDir });
+  const res = await runImportPlanDryRun({ rootDir, outDir, bylineAdjudicationPath });
   console.log(
     JSON.stringify({ ok: res.exitCode === 0, outDir, totals: res.report.totals }, null, 2),
   );

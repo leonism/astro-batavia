@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "stage": "3e2-byline-adjudication",
+  "generatedAt": "deterministic",
+  "decisions": [
+    {
+      "decisionId": "byline-conflict:future-of-artificial-intelligence:en",
+      "conflictKind": "author-url-slug-mismatch",
+      "sourcePath": "src/content/blog/en/future-of-artificial-intelligence.mdx",
+      "sourceId": "post:en:en/blog/future-of-artificial-intelligence",
+      "locale": "en",
+      "slug": "en/blog/future-of-artificial-intelligence",
+      "authorRef": "Michael Rodriguez",
+      "authorURL": "dr-michael-rodriguez",
+      "candidateSourceIds": ["author:michael-rodriguez"],
+      "targetSourceId": null,
+      "targetSlug": null,
+      "status": "pending",
+      "reviewer": null,
+      "rationale": null,
+      "evidenceRefs": [
+        "src/migration/import/byline-resolution-report.json",
+        "docs/EMDASH_STAGE_3D2_BYLINE_RESOLUTION.md",
+        "docs/EMDASH_STAGE_3E1_MIGRATION_READINESS.md"
+      ],
+      "decidedAt": null
+    },
+    {
+      "decisionId": "byline-conflict:future-of-artificial-intelligence:es",
+      "conflictKind": "author-url-slug-mismatch",
+      "sourcePath": "src/content/blog/es/future-of-artificial-intelligence.mdx",
+      "sourceId": "post:es:es/blog/future-of-artificial-intelligence",
+      "locale": "es",
+      "slug": "es/blog/future-of-artificial-intelligence",
+      "authorRef": "Michael Rodriguez",
+      "authorURL": "dr-michael-rodriguez",
+      "candidateSourceIds": ["author:michael-rodriguez"],
+      "targetSourceId": null,
+      "targetSlug": null,
+      "status": "pending",
+      "reviewer": null,
+      "rationale": null,
+      "evidenceRefs": [
+        "src/migration/import/byline-resolution-report.json",
+        "docs/EMDASH_STAGE_3D2_BYLINE_RESOLUTION.md",
+        "docs/EMDASH_STAGE_3E1_MIGRATION_READINESS.md"
+      ],
+      "decidedAt": null
+    },
+    {
+      "decisionId": "byline-conflict:future-of-artificial-intelligence:ja",
+      "conflictKind": "author-url-slug-mismatch",
+      "sourcePath": "src/content/blog/ja/future-of-artificial-intelligence.mdx",
+      "sourceId": "post:ja:ja/blog/future-of-artificial-intelligence",
+      "locale": "ja",
+      "slug": "ja/blog/future-of-artificial-intelligence",
+      "authorRef": "Michael Rodriguez",
+      "authorURL": "dr-michael-rodriguez",
+      "candidateSourceIds": ["author:michael-rodriguez"],
+      "targetSourceId": null,
+      "targetSlug": null,
+      "status": "pending",
+      "reviewer": null,
+      "rationale": null,
+      "evidenceRefs": [
+        "src/migration/import/byline-resolution-report.json",
+        "docs/EMDASH_STAGE_3D2_BYLINE_RESOLUTION.md",
+        "docs/EMDASH_STAGE_3E1_MIGRATION_READINESS.md"
+      ],
+      "decidedAt": null
+    }
+  ]
+}

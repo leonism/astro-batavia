@@ -9,8 +9,9 @@ function arg(name: string): string | undefined {
 
 async function main() {
   const rootDir = path.resolve(arg('root') ?? process.cwd());
+  const bylineAdjudicationPath = arg('byline-adjudication');
   const outDir = path.resolve(arg('out') ?? path.join(rootDir, '.emdash/migration-dry-run'));
-  const result = await runMigrationDryRun({ rootDir, outDir });
+  const result = await runMigrationDryRun({ rootDir, outDir, bylineAdjudicationPath });
 
   const t = result.report.totals;
   console.log(JSON.stringify({ ok: result.exitCode === 0, outDir, totals: t }, null, 2));

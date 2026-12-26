@@ -184,6 +184,72 @@ describe('Stage 3E-1 readiness gate', () => {
     expect(out.report.records[0].readiness).toBe('excluded');
   });
 
+  it('preserves adjudication validation exceptions for excluded and unsupported records', () => {
+    const excludedDiagnostic = {
+      ...diag('byline-adjudication-invalid', 'error', 'Excluded record evidence mismatch.'),
+      sourcePath: 'src/content/blog/en/excluded.mdx',
+      locale: 'en',
+      slug: 'en/blog/excluded',
+    };
+    const unsupportedDiagnostic = {
+      ...diag('byline-adjudication-target', 'error', 'Unsupported record target mismatch.'),
+      sourcePath: 'src/content/blog/es/unsupported.mdx',
+      locale: 'es',
+      slug: 'es/blog/unsupported',
+    };
+    const plan = basePlan([
+      rec({
+        sourceId: 'post:en:excluded',
+        sourcePath: excludedDiagnostic.sourcePath,
+        eligibility: 'excluded',
+        reason: 'blocked-by-source-validation',
+        preserved: { locale: 'en', sourceSlugFull: excludedDiagnostic.slug },
+      }),
+      rec({
+        sourceId: 'post:es:unsupported',
+        sourcePath: unsupportedDiagnostic.sourcePath,
+        eligibility: 'unsupported',
+        reason: 'unsupported-source-construct',
+        preserved: { locale: 'es', sourceSlugFull: unsupportedDiagnostic.slug },
+      }),
+    ]);
+    const out = buildMigrationReadiness({
+      importPlan: plan,
+      importReport: baseImportReport(plan.records, 0),
+      byline: {
+        ...byline,
+        diagnostics: [excludedDiagnostic, unsupportedDiagnostic],
+      } as any,
+      taxonomy,
+      translation,
+      media,
+    });
+
+    expect(out.report.records).toHaveLength(2);
+    expect(out.report.records.every((record) => record.readiness === 'excluded')).toBe(true);
+    expect(out.registry.exceptions).toHaveLength(4);
+    for (const [sourceId, diagnostic] of [
+      ['post:en:excluded', excludedDiagnostic],
+      ['post:es:unsupported', unsupportedDiagnostic],
+    ] as const) {
+      const record = out.report.records.find((item) => item.sourceId === sourceId)!;
+      const validationException = out.registry.exceptions.find(
+        (item) => item.sourceId === sourceId && item.construct === diagnostic.construct,
+      );
+      const exclusionException = out.registry.exceptions.find(
+        (item) => item.sourceId === sourceId && item.construct === 'record-excluded',
+      );
+      expect(validationException).toBeDefined();
+      expect(validationException?.originalDiagnostic).toEqual(diagnostic);
+      expect(exclusionException).toBeDefined();
+      expect(record.blockingExceptionIds).toContain(validationException?.exceptionId);
+      expect(record.blockingExceptionIds).toContain(exclusionException?.exceptionId);
+      expect(record.blockingExceptionIds).toHaveLength(2);
+    }
+    expect(out.report.totals.exceptions).toBe(4);
+    expect(new Set(out.registry.exceptions.map((item) => item.exceptionId)).size).toBe(4);
+  });
+
   it('is deterministic (ids/order stable)', () => {
     const plan = basePlan([
       rec({ unresolved: [diag('heroImage', 'warning'), diag('slug-mapping', 'warning')] }),
@@ -221,6 +287,39 @@ describe('Stage 3E-1 readiness gate', () => {
       media,
     });
     expect(out.registry.exceptions[0].originalDiagnostic.reason).toBe('original reason');
+  });
+
+  it('records byline adjudication validation diagnostics once on the affected record', () => {
+    const validationDiag = diag(
+      'byline-adjudication-invalid',
+      'error',
+      'Adjudication d1 authorRef mismatch (expected X).',
+    );
+    const plan = basePlan([rec({})]);
+    const importReport = baseImportReport(plan.records, 0);
+    importReport.diagnostics.push(validationDiag);
+    const out = buildMigrationReadiness({
+      importPlan: plan,
+      importReport,
+      byline: {
+        ...byline,
+        diagnostics: [validationDiag, { ...validationDiag }],
+      } as any,
+      taxonomy,
+      translation,
+      media,
+    });
+    const matches = out.registry.exceptions.filter(
+      (e) =>
+        e.construct === 'byline-adjudication-invalid' &&
+        e.originalDiagnostic.reason.includes('authorRef mismatch'),
+    );
+    expect(matches).toHaveLength(1);
+    expect(matches[0].scope).toBe('record');
+    expect(matches[0].sourceId).toBe('post:en:one');
+    expect(out.report.totals.exceptions).toBe(1);
+    expect(out.report.records[0].blockingExceptionIds).toContain(matches[0].exceptionId);
+    expect(out.report.records[0].contentReadiness).toBe('blocked');
   });
 
   it('includes orphaned profile and conflicting/partial/strong translation candidates as explicit exceptions', () => {

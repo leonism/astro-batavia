@@ -49,6 +49,11 @@ Stage 3E-1 migration readiness / exception registry (offline, no remote writes):
 - [`EMDASH_STAGE_3E1_MIGRATION_READINESS.md`](./EMDASH_STAGE_3E1_MIGRATION_READINESS.md) — readiness model, severity rules, exception schema/IDs, dependency order, validation evidence.
 - Dry-runs also emit `migration-readiness.json`, `migration-readiness-report.json`, `migration-readiness-report.md`, `migration-exceptions.json`, and `migration-exceptions-report.md` in the output dir.
 
+Stage 3E-2 byline adjudication workflow (offline, no remote writes):
+
+- [`EMDASH_STAGE_3E2_BYLINE_ADJUDICATION.md`](./EMDASH_STAGE_3E2_BYLINE_ADJUDICATION.md) — pending-by-default adjudication schema/workflow for byline identity conflicts.
+- Dry-runs load `src/migration/adjudication/byline-adjudication.json` (or `--byline-adjudication`) and emit adjudication report artifacts when present.
+
 ## Directory Structure
 
 - **`src/services/`**: Core business logic/data access (e.g., `BlogService.ts`, `SEOService.ts`, `SchemaService.ts`).

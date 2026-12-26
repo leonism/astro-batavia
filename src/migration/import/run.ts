@@ -12,7 +12,13 @@ import type { NormalizedAuthor, NormalizedPost } from '../types.js';
 import { stableStringify } from '../utils.js';
 import { buildImportPlan } from './adapter.js';
 import { buildMappingReport, renderMappingReportMd } from './mapping-report.js';
-import { renderBylineResolutionReportMd } from './byline.js';
+import { buildBylineResolution, renderBylineResolutionReportMd } from './byline.js';
+import {
+  loadBylineAdjudicationFile,
+  validateBylineAdjudications,
+  renderBylineAdjudicationMd,
+  serializeBylineAdjudication,
+} from './byline-adjudication.js';
 import { buildMediaInventory, renderMediaInventoryReportMd } from '../media.js';
 import { buildTaxonomyResolution, renderTaxonomyResolutionReportMd } from '../taxonomy.js';
 import { buildTranslationResolution, renderTranslationResolutionReportMd } from '../translation.js';
@@ -27,6 +33,7 @@ export interface ImportRunOptions {
   outDir: string;
   blogDir?: string;
   authorsDir?: string;
+  bylineAdjudicationPath?: string;
 }
 
 export async function runImportPlanDryRun(opts: ImportRunOptions) {
@@ -88,6 +95,20 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     authors,
   });
 
+  const adjudicationPath =
+    opts.bylineAdjudicationPath ??
+    path.join(opts.rootDir, 'src/migration/adjudication/byline-adjudication.json');
+  const adjudication = await loadBylineAdjudicationFile(adjudicationPath, {
+    required: !!opts.bylineAdjudicationPath,
+  });
+  const preliminaryByline = buildBylineResolution({ posts, authors, adjudications: [] });
+  const bylineAdjudications = validateBylineAdjudications(
+    adjudication.file,
+    authors,
+    posts,
+    preliminaryByline.report.postReferences,
+  );
+
   const { plan, report, byline, mediaImpact } = buildImportPlan({
     manifest: manifest2,
     posts,
@@ -95,7 +116,13 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     reportTranslationCandidatesCount: translationCandidates.length,
     mediaInventory: mediaInventory.inventory,
     taxonomy,
+    bylineAdjudications,
   });
+  // Fail closed on adjudication input/parse errors.
+  // Validation diagnostics are already incorporated via byline resolution/report.
+  for (const d of adjudication.diagnostics) {
+    report.diagnostics.push(d);
+  }
   mediaInventory.report.importPlanImpact = mediaImpact;
   const readiness = buildMigrationReadiness({
     importPlan: plan,
@@ -154,6 +181,18 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     renderBylineResolutionReportMd(byline.report) + '\n',
     'utf8',
   );
+  if (adjudication.file) {
+    await fs.writeFile(
+      path.join(opts.outDir, 'byline-adjudication.json'),
+      serializeBylineAdjudication(adjudication.file),
+      'utf8',
+    );
+    await fs.writeFile(
+      path.join(opts.outDir, 'byline-adjudication-report.md'),
+      renderBylineAdjudicationMd(adjudication.file, bylineAdjudications) + '\n',
+      'utf8',
+    );
+  }
   await fs.writeFile(
     path.join(opts.outDir, 'media-inventory.json'),
     stableStringify(mediaInventory.inventory) + '\n',
@@ -230,6 +269,7 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     stableStringify(translation.editorialReview) + '\n',
     'utf8',
   );
+
   // Stage 3E-1 readiness gate + exception registry (offline).
   await fs.writeFile(
     path.join(opts.outDir, 'migration-readiness.json'),
@@ -257,6 +297,9 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     'utf8',
   );
 
+  const adjudicationErrorCount =
+    adjudication.diagnostics.filter((d) => d.severity === 'error').length +
+    bylineAdjudications.flatMap((v) => v.diagnostics).filter((d) => d.severity === 'error').length;
   return {
     plan,
     report,
@@ -267,7 +310,8 @@ export async function runImportPlanDryRun(opts: ImportRunOptions) {
     taxonomy,
     translation,
     readiness,
-    exitCode: report.diagnostics.some((d) => d.severity === 'error') ? 1 : 0,
+    exitCode:
+      report.diagnostics.some((d) => d.severity === 'error') || adjudicationErrorCount > 0 ? 1 : 0,
   };
 }
 
