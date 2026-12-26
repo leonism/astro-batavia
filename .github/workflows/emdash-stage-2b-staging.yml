@@ -35,24 +35,6 @@ jobs:
           sudo apt-get install -y build-essential libpng-dev nasm pkg-config
       - name: Install dependencies from committed lockfile
         run: npm ci
-      - name: Emit Prettier-formatted source for repair
-        if: github.event_name == 'pull_request'
-        run: |
-          files=(
-            src/components/blog/BlogCard.astro
-            src/components/common/Pagination.astro
-            src/components/footer/FooterBottomBar.astro
-            src/components/navigation/NavigationMobileMenu.astro
-            src/components/ui/BreadCrumb.astro
-            src/components/ui/LanguageSwitcher.astro
-          )
-          npx prettier --write "${files[@]}"
-          for file in "${files[@]}"; do
-            echo "FORMAT_FILE=$file"
-            base64 -w0 "$file"
-            echo
-            echo "FORMAT_FILE_END"
-          done
       - name: Generate Astro types and type-check
         run: npx astro sync && npx tsc --noEmit
       - name: Run ESLint
