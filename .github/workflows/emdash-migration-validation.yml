@@ -1,0 +1,69 @@
+name: EmDash Migration Validation
+
+on:
+  push:
+    branches:
+      - "codex/emdash-stage-*"
+    paths:
+      - "src/migration/**"
+      - "scripts/emdash-*.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/emdash-migration-validation.yml"
+  pull_request:
+    branches:
+      - dev
+    paths:
+      - "src/migration/**"
+      - "scripts/emdash-*.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/emdash-migration-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emdash-migration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate migration tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Run migration tests
+        run: npx vitest run src/migration/
+
+      - name: Run content migration dry-run
+        run: npm run emdash:migrate:dry-run
+
+      - name: Run import-plan dry-run
+        run: npm run emdash:import-plan:dry-run -- --root . --out .emdash/ci-import-plan
+
+      - name: Check changed-file formatting
+        run: npx prettier --check src/migration/readiness.ts src/migration/readiness.test.ts
+
+      - name: Check patch whitespace
+        run: git diff --check origin/dev...HEAD
+
+      - name: Build static site
+        run: npm run build:only
