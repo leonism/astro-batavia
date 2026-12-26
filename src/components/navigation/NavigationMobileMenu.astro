@@ -22,6 +22,7 @@ const t = useTranslations(lang);
   aria-label="Mobile menu"
   role="dialog"
   aria-hidden="true"
+  inert
 >
   <!-- Decorative Header Gradient -->
   <div
@@ -116,6 +117,7 @@ const t = useTranslations(lang);
       // Reset any inline transform from dragging
       mobileMenu.style.transform = '';
       mobileMenu.classList.remove('translate-y-full');
+      mobileMenu.removeAttribute('inert');
       mobileNavOverlay.classList.remove('pointer-events-none');
       mobileNavOverlay.classList.add('opacity-100');
 
@@ -161,6 +163,7 @@ const t = useTranslations(lang);
       mobileNavOverlay.classList.remove('opacity-100');
 
       mobileMenu.setAttribute('aria-hidden', 'true');
+      mobileMenu.setAttribute('inert', '');
       mobileNavOverlay.setAttribute('aria-hidden', 'true');
       if (mobileMenuButton) {
         mobileMenuButton.setAttribute('aria-expanded', 'false');
