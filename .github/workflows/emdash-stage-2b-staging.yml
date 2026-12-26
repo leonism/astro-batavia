@@ -20,7 +20,7 @@ jobs:
   validate:
     name: Validate staging Worker build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,26 +64,36 @@ jobs:
           fi
       - name: Validate the reviewed staging migration target
         if: github.event_name == 'push'
+        id: migration_plan
         env:
           EXPECTED_TARGET_FINGERPRINT: 7a7beb2e604708a7914f1b57f8c2f47050629da6dd2ce9cd86aff34cfb2a3c37
           EXPECTED_LOCK_ID: "1798253702261"
         run: |
           node --input-type=module <<'NODE'
-          import { readFileSync } from 'node:fs';
+          import { readFileSync, appendFileSync } from 'node:fs';
           const report = JSON.parse(readFileSync('.emdash/migration-status.json', 'utf8'));
           if (report.target?.fingerprint !== process.env.EXPECTED_TARGET_FINGERPRINT) {
             throw new Error('Staging D1 target fingerprint changed; refusing migration.');
           }
-          if (report.lock?.id !== process.env.EXPECTED_LOCK_ID) {
-            throw new Error('Staging D1 migration lock changed; refusing takeover.');
+          if (report.unknownApplied?.length !== 0) {
+            throw new Error('Unknown applied migrations detected; refusing migration.');
           }
-          if (report.knownApplied?.length !== 33 || report.pending?.length !== 68 || report.unknownApplied?.length !== 0) {
-            throw new Error('Staging migration history changed; refusing automatic recovery.');
+          let mode;
+          if (report.lock?.id === process.env.EXPECTED_LOCK_ID &&
+              report.knownApplied?.length === 33 &&
+              report.pending?.length === 68) {
+            mode = 'takeover';
+          } else if (!report.lock?.id &&
+                     report.pending?.length === 0) {
+            mode = 'complete';
+          } else {
+            throw new Error('Migration state differs from the reviewed recovery point; inspect status before proceeding.');
           }
-          console.log('Reviewed staging D1 target, lock ID, and migration inventory match.');
+          appendFileSync(process.env.GITHUB_OUTPUT, `mode=${mode}\\n`);
+          console.log(`Reviewed migration state: ${mode}.`);
           NODE
       - name: Take over stale staging lock and apply EmDash migrations
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && steps.migration_plan.outputs.mode == 'takeover'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 281c94c282b3dbbc3feaaf8705972800
@@ -115,7 +125,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 281c94c282b3dbbc3feaaf8705972800
-        run: npx cf deploy --prebuilt
+        run: npm run deploy:emdash:staging
       - name: Upload isolated Worker build and migration evidence
         uses: actions/upload-artifact@v4
         with:
