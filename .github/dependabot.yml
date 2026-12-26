@@ -12,10 +12,6 @@ updates:
     # Add reviewers
     reviewers:
       - 'gemini-generated'
-    # Add labels for npm pull requests
-    labels:
-      - 'npm'
-      - 'dependencies'
     # Group updates to reduce noise
     groups:
       dependencies:
