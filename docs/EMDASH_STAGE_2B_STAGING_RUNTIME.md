@@ -11,6 +11,7 @@ No production deployment, DNS change, production secret, or production data oper
 - D1: `astro-batavia-staging` (APAC)
 - R2: `astro-batavia-staging-media` (APAC, Standard)
 - Worker: `astro-batavia-staging` (deployment pending runtime validation)
+- `EMDASH_ENCRYPTION_KEY`: generated as a 32-byte EmDash v1 key and stored in Cloudflare Secrets Store as `ASTRO_BATAVIA_STAGING_EMDASH_ENCRYPTION_KEY`; the Worker config binds it at runtime.
 
 ## Build and deploy
 
@@ -24,5 +25,5 @@ No production deployment, DNS change, production secret, or production data oper
 - The existing public pages still use file-backed Astro collections. Live EmDash content repository integration and route parity are subsequent stages.
 - Portable Text, custom blocks, locale workflows, author profile model, and import mapping remain separate acceptance gates.
 - The full EmDash admin UI and remote D1/R2/DO behavior must be verified against the real staging Worker before staging import.
-- The staging encryption key must be securely generated, stored as a Worker secret, and backed up under the approved recovery procedure before relying on the CMS.
+- The staging encryption key is held in Cloudflare Secrets Store, separate from D1. Before storing any plugin credentials in EmDash, create and verify an independent off-account backup of the key. D1 backups alone cannot recover encrypted plugin settings.
 - No content has been imported into D1 or uploaded to R2.
