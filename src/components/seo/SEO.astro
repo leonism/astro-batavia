@@ -90,12 +90,17 @@ const fullTitle = title.includes(siteTitle) ? title : `${title} | ${siteTitle}`;
 const isStagingWorker = import.meta.env.EMDASH_WORKER === true;
 const siteUrl = (Astro.site?.href || SITE_URL).replace(/\/$/, '');
 const imageUrl = image ? new URL(image, siteUrl).href : `${siteUrl}/images/og-default.png`;
-const canonicalUrl = isStagingWorker ? new URL(Astro.url.pathname, siteUrl).href : canonical || Astro.url.href;
+const canonicalUrl = isStagingWorker
+  ? new URL(Astro.url.pathname, siteUrl).href
+  : canonical || Astro.url.href;
 const resolvedAuthorUrl = authorUrl && isStagingWorker
   ? new URL(new URL(authorUrl, siteUrl).pathname, siteUrl).href
   : authorUrl;
 const effectiveBreadcrumbs = isStagingWorker
-  ? breadcrumbs.map((crumb) => ({ ...crumb, url: new URL(new URL(crumb.url, siteUrl).pathname, siteUrl).href }))
+  ? breadcrumbs.map((crumb) => ({
+      ...crumb,
+      url: new URL(new URL(crumb.url, siteUrl).pathname, siteUrl).href,
+    }))
   : breadcrumbs;
 
 const finalExcerpt = excerpt || description || SITE_DESCRIPTION;
@@ -119,10 +124,16 @@ const ogLocale = hreflangMap[lang] ?? lang;
 const alternateUrls = SEOService.getAlternateUrls(Astro.url.pathname, siteUrl);
 
 // OG type mapping
-const ogType = (type === 'blog' || type === 'article') ? 'article' : (type === 'profile' ? 'profile' : 'website');
+const ogType =
+  type === 'blog' || type === 'article'
+    ? 'article'
+    : type === 'profile'
+      ? 'profile'
+      : 'website';
 
 // WebPage subtype mapping
-const webPageType = type === 'collection' ? 'CollectionPage' : (type === 'profile' ? 'ProfilePage' : 'WebPage');
+const webPageType =
+  type === 'collection' ? 'CollectionPage' : type === 'profile' ? 'ProfilePage' : 'WebPage';
 
 // Twitter handle (strip URL to @handle)
 const twitterHandle = SOCIAL_LINKS.X ? `@${SOCIAL_LINKS.X.split('/').pop()}` : undefined;
@@ -202,7 +213,8 @@ const graph: any[] = [
     isPartOf: { '@id': `${siteUrl}/#website` },
     // Reference the primary image node when available
     primaryImageOfPage: hasPrimaryImage ? { '@id': primaryImageId } : undefined,
-    breadcrumb: effectiveBreadcrumbs.length > 0 ? { '@id': `${canonicalUrl}/#breadcrumb` } : undefined,
+    breadcrumb:
+      effectiveBreadcrumbs.length > 0 ? { '@id': `${canonicalUrl}/#breadcrumb` } : undefined,
   },
 ];
 
@@ -306,7 +318,9 @@ if (review) {
       '@type': 'Thing',
       name: review.itemReviewed?.name || title,
       description: review.itemReviewed?.description,
-      image: review.itemReviewed?.image ? new URL(review.itemReviewed.image, siteUrl).href : undefined,
+      image: review.itemReviewed?.image
+        ? new URL(review.itemReviewed.image, siteUrl).href
+        : undefined,
     },
     author: {
       '@type': 'Person',
@@ -380,8 +394,17 @@ const jsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': grap
   <link rel="alternate" hreflang={hreflang} href={href} />
 ))}
 <link rel="alternate" hreflang="x-default" href={alternateUrls['en'] ?? canonicalUrl} />
-{alternateMarkdown && <link rel="alternate" type="text/markdown" href={alternateMarkdown} title="Markdown version" />}
-{alternateText && <link rel="alternate" type="text/plain" href={alternateText} title="LLM context" />}
+{alternateMarkdown && (
+  <link
+    rel="alternate"
+    type="text/markdown"
+    href={alternateMarkdown}
+    title="Markdown version"
+  />
+)}
+{alternateText && (
+  <link rel="alternate" type="text/plain" href={alternateText} title="LLM context" />
+)}
 
 <!-- ── Pagination ───────────────────────────────────────────── -->
 {prev && <link rel="prev" href={prev} />}
