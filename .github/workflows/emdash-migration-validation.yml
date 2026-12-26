@@ -47,11 +47,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Generate Astro types
-        run: npx astro sync
-
-      - name: Type-check
-        run: npx tsc --noEmit
+      - name: Generate Astro types and type-check
+        run: npx astro sync && npx tsc --noEmit
 
       - name: Run migration tests
         run: npx vitest run src/migration/
