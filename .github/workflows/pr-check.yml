@@ -19,6 +19,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential libpng-dev nasm pkg-config
+      - name: Generate updated lockfile without unused image minifier
+        run: |
+          npm uninstall vite-plugin-imagemin --package-lock-only --ignore-scripts
+          for file in package.json package-lock.json; do
+            echo "DEPENDENCY_FILE=$file"
+            base64 -w0 "$file"
+            echo
+            echo "DEPENDENCY_FILE_END"
+          done
       - name: Install dependencies
         run: npm ci
       - name: Run ESLint
@@ -48,6 +57,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential libpng-dev nasm pkg-config
+      - name: Generate updated lockfile without unused image minifier
+        run: |
+          npm uninstall vite-plugin-imagemin --package-lock-only --ignore-scripts
+          for file in package.json package-lock.json; do
+            echo "DEPENDENCY_FILE=$file"
+            base64 -w0 "$file"
+            echo
+            echo "DEPENDENCY_FILE_END"
+          done
       - name: Install dependencies
         run: npm ci
       - name: Build with Astro
