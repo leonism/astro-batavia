@@ -56,7 +56,8 @@ export default defineConfig({
   i18n: {
     defaultLocale: 'en',
     locales: ['en', 'es', 'ja'],
-    routing: { prefixDefaultLocale: false },
+    // Keep Astro's default prefix-other-locales strategy. EmDash admin routes
+    // are injected at /_emdash/admin and must remain outside locale prefixes.
   },
   markdown: {
     shikiConfig: { themes: { light: 'github-dark', dark: 'github-dark' }, wrap: true },
