@@ -18,11 +18,6 @@ export default defineConfig({
   output: 'server',
   adapter: cloudflare({ imageService: 'compile' }),
   site: SITE_URL,
-  vite: {
-    define: {
-      'import.meta.env.EMDASH_WORKER': 'true',
-    },
-  },
   trailingSlash: 'always',
   redirects: {
     '/search/': { destination: '/en/search/', status: 301 },
@@ -64,6 +59,9 @@ export default defineConfig({
     processor: unified({ remarkPlugins: [remarkReadingTime], rehypePlugins: [rehypeCodeBlock] }),
   },
   vite: {
+    define: {
+      'import.meta.env.EMDASH_WORKER': 'true',
+    },
     plugins: [tailwindcss()],
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   },
