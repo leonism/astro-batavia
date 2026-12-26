@@ -18,7 +18,7 @@ export default defineConfig({
   output: 'server',
   adapter: cloudflare({ imageService: 'compile' }),
   site: SITE_URL,
-  trailingSlash: 'ignore',
+  trailingSlash: 'always',
   redirects: {
     '/search/': { destination: '/en/search/', status: 301 },
     '/blog/': { destination: '/en/blog/', status: 301 },
