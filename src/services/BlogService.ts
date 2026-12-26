@@ -128,7 +128,7 @@ export class BlogService {
     const { slugifyTag } = await import('@/i18n/utils');
     const { tagMappings } = await import('@/i18n/tag-mappings');
     
-    let normalizedTag = tagSlugOrName.trim().normalize('NFC').toLowerCase();
+    const normalizedTag = tagSlugOrName.trim().normalize('NFC').toLowerCase();
 
     // Helper to find posts
     const findPosts = (tag: string) => allPosts.filter((post) =>
