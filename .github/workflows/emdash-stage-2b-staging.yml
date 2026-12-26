@@ -4,29 +4,9 @@ on:
   push:
     branches:
       - codex/emdash-stage-2b-staging-runtime
-    paths:
-      - "astro.emdash.config.mjs"
-      - "cloudflare.staging.config.ts"
-      - "src/worker.ts"
-      - "src/emdash/**"
-      - "docs/EMDASH_STAGE_2B_STAGING_RUNTIME.md"
-      - "scripts/emdash-staging-*.mjs"
-      - "package.json"
-      - "package-lock.json"
-      - ".prettierrc"
-      - ".github/workflows/emdash-stage-2b-staging.yml"
   pull_request:
     branches:
       - dev
-    paths:
-      - "astro.emdash.config.mjs"
-      - "cloudflare.staging.config.ts"
-      - "src/worker.ts"
-      - "src/emdash/**"
-      - "scripts/emdash-staging-*.mjs"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/emdash-stage-2b-staging.yml"
 
 permissions:
   contents: read
@@ -58,15 +38,7 @@ jobs:
         run: |
           node -e "JSON.parse(require('node:fs').readFileSync('.prettierrc', 'utf8'))"
           git fetch origin dev --depth=1
-          mapfile -t files < <(git diff --name-only origin/dev...HEAD | grep -E '\\.(astro|css|html|js|jsx|json|jsonc|md|mdx|mjs|scss|ts|tsx|yaml|yml)      - name: Run migration regression tests
-        run: npx vitest run src/migration/
-      - name: Build existing static site
-        run: npm run build:only
-      - name: Build isolated EmDash Worker
-        run: npm run build:emdash
-      - name: Check patch whitespace
-        run: git diff --check origin/dev...HEAD
- || true)
+          mapfile -t files < <(git diff --name-only origin/dev...HEAD | grep -E '\\.(astro|css|html|js|jsx|json|jsonc|md|mdx|mjs|scss|ts|tsx|yaml|yml)$' || true)
           if ((${#files[@]})); then
             npx prettier --check "${files[@]}"
           fi
