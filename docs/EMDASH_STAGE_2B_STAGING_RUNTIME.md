@@ -13,7 +13,7 @@ No production deployment, DNS change, production secret, or production data oper
 - Worker: `astro-batavia-staging` (deployment pending runtime validation)
 - `EMDASH_ENCRYPTION_KEY`: generated as a 32-byte EmDash v1 key and stored in Cloudflare Secrets Store as `ASTRO_BATAVIA_STAGING_EMDASH_ENCRYPTION_KEY`; the Worker config binds it at runtime.
 - Astro image processing uses compile-time transforms with runtime passthrough, so no Cloudflare Images binding is required. EmDash admin authentication uses Astro sessions backed by the dedicated `astro-batavia-staging-session` KV namespace, explicitly bound as `SESSION`.
-- The staging build converts legacy `308!` redirect statuses to Worker-compatible `308` and omits the absolute Pages-host canonical redirect. The source `public/_redirects` file remains unchanged for the existing Pages deployment.
+- The staging build omits the Pages-only `_redirects` asset and uses Astro SSR to enforce canonical trailing slashes and the configured legacy aliases. The source `public/_redirects` file remains unchanged for the existing Pages deployment, including its production-only hostname redirect.
 
 ## Build and deploy
 
