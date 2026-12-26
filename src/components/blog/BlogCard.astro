@@ -46,6 +46,7 @@ const vm = await BlogCardService.getViewModel(Astro.props);
           class={vm.cssClasses.image}
           loading={vm.imageLoading}
           decoding={vm.imageDecoding}
+          crossorigin="anonymous"
         />
       </a>
     )
