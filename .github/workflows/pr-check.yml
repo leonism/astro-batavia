@@ -27,9 +27,9 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          files=$(git diff --name-only --diff-filter=ACMRT "$BASE_SHA" "$GITHUB_SHA" | grep -E '\\.(astro|css|html|js|jsx|json|md|mdx|mjs|mts|ts|tsx|yaml|yml)$' || true)
+          files=$(git diff --name-only --diff-filter=ACMRT "$BASE_SHA" "$GITHUB_SHA" | grep -E '[.](astro|css|html|js|jsx|json|md|mdx|mjs|mts|ts|tsx|yaml|yml)$' || true)
           if [ -n "$files" ]; then
-            printf '%s\\n' "$files" | xargs -r -d '\\n' npx prettier --check
+            printf '%s\n' "$files" | xargs -r -d '\n' npx prettier --check
           else
             echo "No supported files changed; skipping Prettier check."
           fi
