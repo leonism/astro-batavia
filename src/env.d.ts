@@ -16,6 +16,7 @@ interface ImportMetaEnv {
   readonly GTM_ID: string;
   readonly DISQUS_SHORTNAME: string;
   readonly EMDASH_WORKER?: boolean;
+  readonly PUBLIC_SITE_URL?: string;
 }
 
 interface ImportMeta {
