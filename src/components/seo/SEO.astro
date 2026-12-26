@@ -121,7 +121,14 @@ const hreflangMap: Record<string, string> = {
 };
 const ogLocale = hreflangMap[lang] ?? lang;
 
-const alternateUrls = SEOService.getAlternateUrls(Astro.url.pathname, siteUrl);
+const pathWithoutLocale = Astro.url.pathname.replace(/^\/(en|es|ja)(?=\/|$)/, '') || '/';
+const alternateUrls = isStagingWorker
+  ? {
+      en: pathWithoutLocale === '/' ? siteUrl : `${siteUrl}/en${pathWithoutLocale}`,
+      es: `${siteUrl}/es${pathWithoutLocale}`,
+      ja: `${siteUrl}/ja${pathWithoutLocale}`,
+    }
+  : SEOService.getAlternateUrls(Astro.url.pathname, siteUrl);
 
 // OG type mapping
 const ogType =
