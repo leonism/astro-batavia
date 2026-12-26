@@ -430,18 +430,64 @@ export function buildMigrationReadiness(input: {
         dependencies: ['stage-3a-normalization'],
         evidenceRefs: ['import-plan.json', 'import-report.json'],
       });
+      // Excluded/unsupported records still retain independent adjudication-validation
+      // exceptions. The exclusion exception remains the primary eligibility blocker.
+      const validationExceptionIds: string[] = [];
+      const validationReasons: string[] = [];
+      const validationDependencies = new Set<string>(['stage-3a-normalization']);
+      let validationRequiresEditorialReview = false;
+      for (const d of validationDiagsByRecord.get(rec.sourceId) ?? []) {
+        const rule = defaultRule(d.construct, d.severity);
+        const exceptionId = stableId([
+          rec.sourceId,
+          d.sourcePath,
+          d.construct,
+          d.severity,
+          d.reason,
+          d.remediation ?? '',
+        ]);
+        const validationException: ReadinessException = {
+          exceptionId,
+          scope: 'record',
+          ...base,
+          category: categoryForConstruct(d.construct),
+          severity: d.severity,
+          construct: d.construct,
+          originalDiagnostic: d,
+          explanation: rule.explanation,
+          requiredAction: d.remediation
+            ? `${rule.requiredAction} Remediation: ${d.remediation}`
+            : rule.requiredAction,
+          resolutionKind: rule.resolutionKind,
+          status: 'open',
+          blocksReadiness: rule.blocksReadiness || d.severity === 'error',
+          blocksContentReadiness: rule.blocksReadiness || d.severity === 'error',
+          blocksTranslationRelationship: false,
+          requiresEditorialReview: rule.requiresEditorialReview,
+          editorialApprovalStatus: rule.requiresEditorialReview ? 'pending' : 'not-required',
+          dependencies: rule.dependencies ?? [],
+          evidenceRefs: evidenceRefsForConstruct(d.construct),
+        };
+        pushException(validationException);
+        validationExceptionIds.push(exceptionId);
+        validationReasons.push(`${d.construct}:${d.severity}`);
+        for (const dependency of validationException.dependencies) {
+          validationDependencies.add(dependency);
+        }
+        validationRequiresEditorialReview ||= validationException.requiresEditorialReview;
+      }
       records.push({
         ...base,
         readiness: 'excluded',
         contentReadiness: 'excluded',
         translationRelationshipReadiness: 'not-applicable',
-        editorialApprovalStatus: 'not-required',
-        reasons: [reason],
-        blockingExceptionIds: [exId],
+        editorialApprovalStatus: validationRequiresEditorialReview ? 'pending' : 'not-required',
+        reasons: [...new Set([reason, ...validationReasons])].sort(),
+        blockingExceptionIds: [exId, ...validationExceptionIds].sort(),
         editorialExceptionIds: [],
         warningExceptionIds: [],
         relatedGroupExceptionIds: [],
-        dependencyIds: ['stage-3a-normalization'],
+        dependencyIds: [...validationDependencies].sort(),
       });
       continue;
     }
