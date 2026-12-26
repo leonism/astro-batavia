@@ -16,7 +16,7 @@ import { d1, r2 } from '@emdash-cms/cloudflare';
 // Staging-only server config. The existing static astro.config.mjs remains untouched.
 export default defineConfig({
   output: 'server',
-  adapter: cloudflare(),
+  adapter: cloudflare({ imageService: 'compile', session: false }),
   site: SITE_URL,
   trailingSlash: 'ignore',
   prefetch: { defaultStrategy: 'viewport' },
