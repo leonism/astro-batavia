@@ -49,12 +49,31 @@ jobs:
         run: npm run build:only
       - name: Build isolated EmDash Worker
         run: npm run build:emdash
-      - name: Upload isolated Worker build for staging deployment
+      - name: Inspect staging EmDash migration status (read-only)
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 281c94c282b3dbbc3feaaf8705972800
+          D1_DATABASE_ID: f7aceaf9-efdf-4a7c-9ba4-144f15b32b1f
+        run: |
+          mkdir -p .emdash
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN is not configured; migration status was not queried." > .emdash/migration-status.txt
+          else
+            npx emdash migrate --status --json \\
+              --cloudflare-config cloudflare.staging.config.ts \\
+              --account-id "$CLOUDFLARE_ACCOUNT_ID" \\
+              --d1 "$D1_DATABASE_ID" > .emdash/migration-status.json
+          fi
+      - name: Upload isolated Worker build and migration evidence
         uses: actions/upload-artifact@v4
         with:
           name: emdash-stage-2b-worker-build
           path: |
             .cloudflare/output/v1/
+            .emdash/migrations.json
+            .emdash/migration-status.json
+            .emdash/migration-status.txt
             cloudflare.staging.config.ts
           include-hidden-files: true
           if-no-files-found: error
