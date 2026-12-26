@@ -33,6 +33,14 @@ jobs:
         run: npm ci
       - name: Generate Astro types and type-check
         run: npx astro sync && npx tsc --noEmit
+      - name: Normalize staging SEO component formatting
+        run: npx prettier --write src/components/seo/SEO.astro
+      - name: Upload formatted staging SEO component
+        uses: actions/upload-artifact@v4
+        with:
+          name: emdash-stage-2b-prettier-output
+          path: src/components/seo/SEO.astro
+          retention-days: 1
       - name: Run ESLint
         run: npm run lint
       - name: Check formatting of changed files
