@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: emdash-stage-2b-${{ github.ref }}
-  cancel-in-progress: true
+  group: emdash-stage-2b-staging-d1-f7aceaf9-efdf-4a7c-9ba4-144f15b32b1f
+  cancel-in-progress: false
 
 jobs:
   validate:
