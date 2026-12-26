@@ -29,6 +29,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Install native image build prerequisite
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm
       - name: Install dependencies from committed lockfile
         run: npm ci
       - name: Generate Astro types and type-check
