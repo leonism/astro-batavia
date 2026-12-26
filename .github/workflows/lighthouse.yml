@@ -4,11 +4,11 @@ on:
   pull_request:
     branches: [dev, main]
     paths:
-      - 'src/**'
-      - 'public/**'
-      - 'astro.config.*'
-      - 'tailwind.config.*'
-      - 'postcss.config.*'
+      - "src/**"
+      - "public/**"
+      - "astro.config.*"
+      - "tailwind.config.*"
+      - "postcss.config.*"
 
 jobs:
   lighthouse:
@@ -20,8 +20,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
-          cache: 'npm'
+          node-version: "24"
+          cache: "npm"
 
       - name: Install native image build prerequisites
         run: |
