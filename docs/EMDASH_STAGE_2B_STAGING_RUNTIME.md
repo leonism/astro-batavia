@@ -12,6 +12,7 @@ No production deployment, DNS change, production secret, or production data oper
 - R2: `astro-batavia-staging-media` (APAC, Standard)
 - Worker: `astro-batavia-staging` (deployment pending runtime validation)
 - `EMDASH_ENCRYPTION_KEY`: generated as a 32-byte EmDash v1 key and stored in Cloudflare Secrets Store as `ASTRO_BATAVIA_STAGING_EMDASH_ENCRYPTION_KEY`; the Worker config binds it at runtime.
+- Astro image processing uses compile-time transforms with runtime passthrough, and Astro sessions are disabled. No Cloudflare Images or KV binding is required for this staging runtime.
 
 ## Build and deploy
 
