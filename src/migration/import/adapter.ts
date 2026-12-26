@@ -403,7 +403,7 @@ function adaptPost(
         post.slug,
         'heroImage',
         'warning',
-        `heroImage \"${post.heroImage}\" preserved as media reference; not uploaded/mapped to EmDash media ID.${mediaEvidence(mediaFor?.(post.sourcePath, 'heroImage', post.heroImage))}`,
+        `heroImage "${post.heroImage}" preserved as media reference; not uploaded/mapped to EmDash media ID.${mediaEvidence(mediaFor?.(post.sourcePath, 'heroImage', post.heroImage))}`,
         'Upload to R2/EmDash media in later stage, then map image field.',
       ),
     );
@@ -457,7 +457,7 @@ function adaptPost(
           post.slug,
           f,
           'warning',
-          `Field \"${f}\" preserved but no verified EmDash posts-field mapping in default schema.${
+          `Field "${f}" preserved but no verified EmDash posts-field mapping in default schema.${
             f === 'authorImage'
               ? mediaEvidence(mediaFor?.(post.sourcePath, 'authorImage', String(v)))
               : ''
