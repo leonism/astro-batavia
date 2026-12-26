@@ -9,6 +9,7 @@ on:
       - "astro.config.*"
       - "tailwind.config.*"
       - "postcss.config.*"
+      - ".github/workflows/lighthouse.yml"
 
 jobs:
   lighthouse:
@@ -35,8 +36,37 @@ jobs:
         run: npm run build
 
       - name: Run Lighthouse CI
+        id: lhci
+        continue-on-error: true
         run: |
           npm install -g @lhci/cli@0.13.x
           lhci autorun --config=./.lighthouserc.cjs
         env:
           LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}
+      - name: Print failed Lighthouse audits
+        if: always()
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const dir = '.lighthouseci';
+          const files = fs.readdirSync(dir).filter((name) => name.endsWith('.json') && name !== 'manifest.json');
+          console.log(`Found ${files.length} Lighthouse JSON report(s).`);
+          for (const file of files) {
+            const report = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+            console.log(`URL: ${report.finalUrl}`);
+            for (const categoryId of ['best-practices', 'performance', 'accessibility']) {
+              const category = report.categories?.[categoryId];
+              if (!category) continue;
+              console.log(`CATEGORY ${categoryId}: ${category.score}`);
+              for (const ref of category.auditRefs || []) {
+                const audit = report.audits?.[ref.id];
+                if (!audit || audit.score === null || audit.score === undefined || audit.score >= 1) continue;
+                console.log(JSON.stringify({id: ref.id, title: audit.title, score: audit.score, displayValue: audit.displayValue, description: audit.description, items: audit.details?.items?.slice(0, 5)}, null, 2));
+              }
+            }
+          }
+          NODE
+      - name: Enforce Lighthouse thresholds
+        if: steps.lhci.outcome == 'failure'
+        run: exit 1
