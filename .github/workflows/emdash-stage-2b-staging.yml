@@ -1,0 +1,60 @@
+name: EmDash Stage 2B Staging Runtime
+
+on:
+  push:
+    branches:
+      - codex/emdash-stage-2b-staging-runtime
+    paths:
+      - "astro.emdash.config.mjs"
+      - "cloudflare.staging.config.ts"
+      - "src/worker.ts"
+      - "src/emdash/**"
+      - "scripts/emdash-staging-*.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/emdash-stage-2b-staging.yml"
+  pull_request:
+    branches:
+      - dev
+    paths:
+      - "astro.emdash.config.mjs"
+      - "cloudflare.staging.config.ts"
+      - "src/worker.ts"
+      - "src/emdash/**"
+      - "scripts/emdash-staging-*.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/emdash-stage-2b-staging.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emdash-stage-2b-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate staging Worker build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Astro types and type-check
+        run: npx astro sync && npx tsc --noEmit
+      - name: Run migration regression tests
+        run: npx vitest run src/migration/
+      - name: Build existing static site
+        run: npm run build:only
+      - name: Build isolated EmDash Worker
+        run: npm run build:emdash
+      - name: Check patch whitespace
+        run: git diff --check origin/dev...HEAD
