@@ -60,10 +60,7 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "CLOUDFLARE_API_TOKEN is not configured; migration status was not queried." > .emdash/migration-status.txt
           else
-            npx emdash migrate --status --json \\
-              --cloudflare-config cloudflare.staging.config.ts \\
-              --account-id "$CLOUDFLARE_ACCOUNT_ID" \\
-              --d1 "$D1_DATABASE_ID" > .emdash/migration-status.json
+            npx emdash migrate --status --json --account-id "$CLOUDFLARE_ACCOUNT_ID" --d1 "$D1_DATABASE_ID" > .emdash/migration-status.json
           fi
       - name: Upload isolated Worker build and migration evidence
         uses: actions/upload-artifact@v4
