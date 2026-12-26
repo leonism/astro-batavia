@@ -10,6 +10,10 @@ export default defineConfig({
     env: {
       DB: bindings.d1({ name: 'astro-batavia-staging' }),
       MEDIA: bindings.r2({ name: 'astro-batavia-staging-media' }),
+      EMDASH_ENCRYPTION_KEY: bindings.secretsStoreSecret({
+        storeId: '7130ec9a18b646c4a447c1b937f3ec67',
+        secretName: 'ASTRO_BATAVIA_STAGING_EMDASH_ENCRYPTION_KEY',
+      }),
       EMDASH_ROOMS: bindings.durableObject({
         worker: 'astro-batavia-staging',
         exportName: 'EmDashRoom',
