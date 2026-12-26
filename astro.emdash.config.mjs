@@ -19,7 +19,8 @@ export default defineConfig({
   output: 'server',
   adapter: cloudflare({ imageService: 'compile' }),
   site: STAGING_SITE_URL,
-  trailingSlash: 'always',
+  // EmDash injects admin routes without a trailing slash in its redirects.
+  trailingSlash: 'ignore',
   redirects: {
     '/search/': { destination: '/en/search/', status: 301 },
     '/blog/': { destination: '/en/blog/', status: 301 },
