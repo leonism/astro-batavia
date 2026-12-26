@@ -87,7 +87,6 @@
     "typescript-eslint": "^8.60.1",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.2.0",
-    "vite-plugin-imagemin": "^0.6.1",
     "vitest": "^4.0.17",
     "yaml": "^2.9.1",
     "zstd-napi": "^0.0.12",
