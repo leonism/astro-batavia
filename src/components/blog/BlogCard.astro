@@ -46,6 +46,7 @@ const vm = await BlogCardService.getViewModel(Astro.props);
           class={vm.cssClasses.image}
           loading={vm.imageLoading}
           decoding={vm.imageDecoding}
+          crossorigin="anonymous"
         />
       </a>
     )
@@ -62,7 +63,7 @@ const vm = await BlogCardService.getViewModel(Astro.props);
           {vm.tags.map((tag) => (
             <a
               href={tag.url}
-              class="inline-flex items-center rounded-full bg-primary-100 px-2.5 py-0.5 text-xs font-medium text-primary-800 transition-colors duration-200 hover:bg-primary-200 dark:bg-primary-900 dark:text-primary-200 dark:hover:bg-primary-800"
+              class="bg-primary-100 text-primary-800 hover:bg-primary-200 dark:bg-primary-900 dark:text-primary-200 dark:hover:bg-primary-800 inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors duration-200"
               data-astro-prefetch
             >
               #{tag.name}
@@ -86,20 +87,17 @@ const vm = await BlogCardService.getViewModel(Astro.props);
     {vm.excerpt && <p class={vm.cssClasses.excerpt}>{vm.excerpt}</p>}
 
     <div class={vm.cssClasses.metadataContainer}>
-      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 text-sm text-gray-500 transition-colors duration-300 dark:text-gray-400 lg:text-xs xl:text-sm">
+      <div
+        class="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 text-sm text-gray-500 transition-colors duration-300 lg:text-xs xl:text-sm dark:text-gray-400"
+      >
         <div class="flex min-w-0 items-center gap-x-3 gap-y-1">
           <div class="flex min-w-0 items-center">
-            <Avatar
-              src={vm.authorAvatar}
-              alt={vm.author}
-              size="xs"
-              class="mr-2"
-            />
+            <Avatar src={vm.authorAvatar} alt={vm.author} size="xs" class="mr-2" />
             {
               vm.authorUrl ? (
                 <a
                   href={vm.authorUrl}
-                  class="truncate transition-colors duration-200 hover:text-primary-600 dark:hover:text-primary-400"
+                  class="hover:text-primary-600 dark:hover:text-primary-400 truncate transition-colors duration-200"
                   title={vm.author}
                   data-astro-prefetch
                 >
@@ -126,7 +124,8 @@ const vm = await BlogCardService.getViewModel(Astro.props);
                 stroke-linejoin="round"
                 stroke-width="2"
                 d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-              />
+              >
+              </path>
             </svg>
             {vm.pubDate}
           </time>
@@ -158,7 +157,7 @@ const vm = await BlogCardService.getViewModel(Astro.props);
       <div class="mt-4">
         <a
           href={vm.postUrl}
-          class="group inline-flex items-center justify-center rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white transition-all duration-200 hover:scale-105 hover:bg-primary-700 hover:shadow-lg dark:bg-primary-500 dark:hover:bg-primary-600"
+          class="group inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-all duration-200 hover:scale-105 hover:bg-blue-800 hover:shadow-lg dark:bg-blue-600 dark:hover:bg-blue-700"
           aria-label={vm.translations.readMoreAbout}
           data-astro-prefetch
         >
@@ -178,5 +177,3 @@ const vm = await BlogCardService.getViewModel(Astro.props);
     </div>
   </div>
 </article>
-
-
